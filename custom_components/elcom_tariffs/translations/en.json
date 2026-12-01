@@ -83,6 +83,85 @@
       "already_configured": "Another entry already uses this municipality and these tariff products."
     }
   },
+  "entity": {
+    "binary_sensor": {
+      "high_tariff": {
+        "name": "High Tariff Active"
+      }
+    },
+    "calendar": {
+      "tariff": {
+        "name": "Tariff Calendar"
+      }
+    },
+    "number": {
+      "national_levies": {
+        "name": "National Electricity Levies"
+      },
+      "vat": {
+        "name": "VAT Rate"
+      },
+      "vat_exempt_levies": {
+        "name": "Levies Exempt from VAT"
+      }
+    },
+    "sensor": {
+      "tariff_rate": {
+        "name": "{product}"
+      },
+      "tariff_rate_high": {
+        "name": "{product} (High tariff)"
+      },
+      "tariff_rate_low": {
+        "name": "{product} (Low tariff)"
+      },
+      "base_fee": {
+        "name": "{product} (Base Fee)"
+      },
+      "manual_base_fee": {
+        "name": "Base Fee"
+      },
+      "metering_fee": {
+        "name": "{product}"
+      },
+      "municipality_levy": {
+        "name": "Municipality Levy {municipality}"
+      },
+      "cantonal_levy": {
+        "name": "Cantonal Levy {levy}"
+      },
+      "tariff_level": {
+        "name": "Tariff Level"
+      },
+      "price_current": {
+        "name": "Current Electricity Price"
+      },
+      "price_high": {
+        "name": "Electricity Price High tariff"
+      },
+      "price_low": {
+        "name": "Electricity Price Low tariff"
+      },
+      "price_next_period": {
+        "name": "Electricity Price Next Tariff Period"
+      },
+      "diagnostics_host": {
+        "name": "Diagnostics: Source (Host)"
+      },
+      "diagnostics_path": {
+        "name": "Diagnostics: Path"
+      },
+      "diagnostics_filename": {
+        "name": "Diagnostics: File Name"
+      },
+      "diagnostics_year": {
+        "name": "Diagnostics: Validity Year"
+      },
+      "diagnostics_last_checked": {
+        "name": "Diagnostics: Last Checked"
+      }
+    }
+  },
   "issues": {
     "manual_link_available": {
       "title": "A working tariff file was found for {operator}",

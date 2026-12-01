@@ -20,7 +20,6 @@ from .const import (
     DEFAULT_VAT_PERCENT,
 )
 from .device import device_info, entity_id_prefix
-from .localization import t
 
 # One change at a time.
 PARALLEL_UPDATES = 1
@@ -86,13 +85,12 @@ class NationalLeviesNumber(_OptionNumber):
     _attr_native_min_value = 0
     _attr_native_max_value = 20
     _attr_native_step = 0.01
-    _attr_icon = "mdi:bank"
+    _attr_translation_key = "national_levies"
     _option_key = CONF_NATIONAL_LEVIES_RP
     _default = DEFAULT_NATIONAL_LEVIES_RP
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, prefix: str) -> None:
         super().__init__(hass, entry)
-        self._attr_name = t("national_levies_name", hass)
         self._attr_unique_id = f"{entry.entry_id}_national_levies"
         self.entity_id = f"number.{prefix}_national_levies"
 
@@ -104,13 +102,12 @@ class VatNumber(_OptionNumber):
     _attr_native_min_value = 0
     _attr_native_max_value = 20
     _attr_native_step = 0.1
-    _attr_icon = "mdi:percent"
+    _attr_translation_key = "vat"
     _option_key = CONF_VAT_PERCENT
     _default = DEFAULT_VAT_PERCENT
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, prefix: str) -> None:
         super().__init__(hass, entry)
-        self._attr_name = t("vat_name", hass)
         self._attr_unique_id = f"{entry.entry_id}_vat"
         self.entity_id = f"number.{prefix}_vat_percent"
 
@@ -125,12 +122,11 @@ class VatExemptLeviesNumber(_OptionNumber):
     _attr_native_min_value = 0
     _attr_native_max_value = 20
     _attr_native_step = 0.001
-    _attr_icon = "mdi:bank-outline"
+    _attr_translation_key = "vat_exempt_levies"
     _option_key = CONF_VAT_EXEMPT_LEVIES_RP
     _default = DEFAULT_VAT_EXEMPT_LEVIES_RP
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, prefix: str) -> None:
         super().__init__(hass, entry)
-        self._attr_name = t("vat_exempt_levies_name", hass)
         self._attr_unique_id = f"{entry.entry_id}_vat_exempt_levies"
         self.entity_id = f"number.{prefix}_vat_exempt_levies"

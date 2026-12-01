@@ -37,6 +37,7 @@ from .common import (
     TARIFFS_2027,
     TAXE,
     automatic_entry,
+    enable_source_sensors,
     next_year,
     refresh,
     sample_file,
@@ -72,6 +73,7 @@ async def test_the_file_is_requested_with_the_integrations_own_user_agent(hass: 
 async def test_a_dead_link_falls_back_to_next_years_registration(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
     operator_host.files = {NEXT_YEAR_URL: sample_file()}
     operator_host.registered = {None: TARIFF_URL, 2027: NEXT_YEAR_URL}
+    enable_source_sensors(hass)
     entry = await setup_entry(hass, automatic_entry())
     assert entry.state is ConfigEntryState.LOADED
     assert operator_host.lookups == [None, 2027]

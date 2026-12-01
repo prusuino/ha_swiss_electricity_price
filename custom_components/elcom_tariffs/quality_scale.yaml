@@ -66,12 +66,16 @@ rules:
     comment: One device per entry.
   entity-category: done
   entity-device-class: done
-  entity-disabled-by-default: todo
+  entity-disabled-by-default:
+    status: done
+    comment: Base fees, municipal levies and cantonal levies outside the entry's choice, and the path and file-name diagnostic sensors, are disabled by default.
   entity-translations:
-    status: todo
-    comment: Entity names come from the integration's own localization helper, not from translation keys.
+    status: done
+    comment: Names from entity.<platform>.<key>.name in German, English, French and Italian; product, municipality and levy names of the operator's file are placeholders. The tariff-level texts shown as states stay with localization.py, so existing automations keep their values.
   exception-translations: done
-  icon-translations: todo
+  icon-translations:
+    status: done
+    comment: Entity icons in icons.json; the high-tariff binary sensor by state.
   reconfiguration-flow: done
   repair-issues: done
   stale-devices:

@@ -1,0 +1,84 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "high_tariff": {
+        "default": "mdi:trending-down",
+        "state": {
+          "on": "mdi:trending-up"
+        }
+      }
+    },
+    "calendar": {
+      "tariff": {
+        "default": "mdi:calendar-clock"
+      }
+    },
+    "number": {
+      "national_levies": {
+        "default": "mdi:bank"
+      },
+      "vat": {
+        "default": "mdi:percent"
+      },
+      "vat_exempt_levies": {
+        "default": "mdi:bank-outline"
+      }
+    },
+    "sensor": {
+      "tariff_rate": {
+        "default": "mdi:flash"
+      },
+      "tariff_rate_high": {
+        "default": "mdi:flash-outline"
+      },
+      "tariff_rate_low": {
+        "default": "mdi:flash-outline"
+      },
+      "base_fee": {
+        "default": "mdi:cash"
+      },
+      "manual_base_fee": {
+        "default": "mdi:meter-electric"
+      },
+      "metering_fee": {
+        "default": "mdi:meter-electric"
+      },
+      "municipality_levy": {
+        "default": "mdi:town-hall"
+      },
+      "cantonal_levy": {
+        "default": "mdi:bank"
+      },
+      "tariff_level": {
+        "default": "mdi:clock-time-eight-outline"
+      },
+      "price_current": {
+        "default": "mdi:cash-multiple"
+      },
+      "price_high": {
+        "default": "mdi:cash-multiple"
+      },
+      "price_low": {
+        "default": "mdi:cash-multiple"
+      },
+      "price_next_period": {
+        "default": "mdi:calendar-arrow-right"
+      },
+      "diagnostics_host": {
+        "default": "mdi:web"
+      },
+      "diagnostics_path": {
+        "default": "mdi:folder-outline"
+      },
+      "diagnostics_filename": {
+        "default": "mdi:file-outline"
+      },
+      "diagnostics_year": {
+        "default": "mdi:calendar-outline"
+      },
+      "diagnostics_last_checked": {
+        "default": "mdi:clock-check-outline"
+      }
+    }
+  }
+}

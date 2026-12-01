@@ -83,6 +83,85 @@
       "already_configured": "Ein anderer Eintrag verwendet diese Gemeinde und diese Tarifprodukte bereits."
     }
   },
+  "entity": {
+    "binary_sensor": {
+      "high_tariff": {
+        "name": "Hochtarif aktiv"
+      }
+    },
+    "calendar": {
+      "tariff": {
+        "name": "Tarifkalender"
+      }
+    },
+    "number": {
+      "national_levies": {
+        "name": "Nationale Stromabgaben"
+      },
+      "vat": {
+        "name": "MWST-Satz"
+      },
+      "vat_exempt_levies": {
+        "name": "Abgaben ohne MWST"
+      }
+    },
+    "sensor": {
+      "tariff_rate": {
+        "name": "{product}"
+      },
+      "tariff_rate_high": {
+        "name": "{product} (Hochtarif)"
+      },
+      "tariff_rate_low": {
+        "name": "{product} (Niedertarif)"
+      },
+      "base_fee": {
+        "name": "{product} (Grundgebühr)"
+      },
+      "manual_base_fee": {
+        "name": "Grundgebühr"
+      },
+      "metering_fee": {
+        "name": "{product}"
+      },
+      "municipality_levy": {
+        "name": "Gemeindeabgabe {municipality}"
+      },
+      "cantonal_levy": {
+        "name": "Kantonale Abgabe {levy}"
+      },
+      "tariff_level": {
+        "name": "Tarifstufe"
+      },
+      "price_current": {
+        "name": "Strompreis aktuell"
+      },
+      "price_high": {
+        "name": "Strompreis Hochtarif"
+      },
+      "price_low": {
+        "name": "Strompreis Niedertarif"
+      },
+      "price_next_period": {
+        "name": "Strompreis nächste Tarifperiode"
+      },
+      "diagnostics_host": {
+        "name": "Diagnose: Quelle (Host)"
+      },
+      "diagnostics_path": {
+        "name": "Diagnose: Pfad"
+      },
+      "diagnostics_filename": {
+        "name": "Diagnose: Dateiname"
+      },
+      "diagnostics_year": {
+        "name": "Diagnose: Gültigkeitsjahr"
+      },
+      "diagnostics_last_checked": {
+        "name": "Diagnose: Letzte Prüfung"
+      }
+    }
+  },
   "issues": {
     "manual_link_available": {
       "title": "Für {operator} wurde eine funktionierende Tarifdatei gefunden",

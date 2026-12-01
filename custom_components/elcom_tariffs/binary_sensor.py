@@ -15,7 +15,6 @@ from homeassistant.util import dt as dt_util
 from .const import CONF_ENERGY_PRODUCT, CONF_MANUAL_HIGH_RP, DOMAIN
 from .coordinator import ElcomTariffCoordinator, current_rate
 from .device import device_info, entity_id_prefix
-from .localization import t
 from .price_schedule import level_at, level_change_attributes, localized
 
 # Read from the coordinator; nothing is requested per entity.
@@ -41,6 +40,7 @@ class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], Bin
     every read, refreshed at every window boundary like the sensors."""
 
     _attr_has_entity_name = True
+    _attr_translation_key = "high_tariff"
 
     def __init__(
         self,
@@ -53,7 +53,6 @@ class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], Bin
         super().__init__(coordinator)
         self._hass_ref = hass
         self._product = product
-        self._attr_name = t("high_tariff_name", hass)
         self._attr_unique_id = f"{entry.entry_id}_high_tariff"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"binary_sensor.{prefix}_high_tariff"
@@ -72,10 +71,6 @@ class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], Bin
     def is_on(self) -> bool | None:
         _, level = current_rate(self._data(), dt_util.now())
         return None if level is None else level == "high"
-
-    @property
-    def icon(self) -> str:
-        return "mdi:trending-up" if self.is_on else "mdi:trending-down"
 
     @property
     def extra_state_attributes(self):

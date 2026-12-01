@@ -83,6 +83,85 @@
       "already_configured": "Un'altra voce utilizza già questo comune e questi prodotti tariffari."
     }
   },
+  "entity": {
+    "binary_sensor": {
+      "high_tariff": {
+        "name": "Tariffa alta attiva"
+      }
+    },
+    "calendar": {
+      "tariff": {
+        "name": "Calendario tariffario"
+      }
+    },
+    "number": {
+      "national_levies": {
+        "name": "Oneri nazionali sull'elettricità"
+      },
+      "vat": {
+        "name": "Aliquota IVA"
+      },
+      "vat_exempt_levies": {
+        "name": "Tasse esenti da IVA"
+      }
+    },
+    "sensor": {
+      "tariff_rate": {
+        "name": "{product}"
+      },
+      "tariff_rate_high": {
+        "name": "{product} (Tariffa alta)"
+      },
+      "tariff_rate_low": {
+        "name": "{product} (Tariffa bassa)"
+      },
+      "base_fee": {
+        "name": "{product} (Tassa di base)"
+      },
+      "manual_base_fee": {
+        "name": "Tassa di base"
+      },
+      "metering_fee": {
+        "name": "{product}"
+      },
+      "municipality_levy": {
+        "name": "Tassa comunale {municipality}"
+      },
+      "cantonal_levy": {
+        "name": "Tassa cantonale {levy}"
+      },
+      "tariff_level": {
+        "name": "Livello tariffario"
+      },
+      "price_current": {
+        "name": "Prezzo attuale dell'elettricità"
+      },
+      "price_high": {
+        "name": "Prezzo dell'elettricità Tariffa alta"
+      },
+      "price_low": {
+        "name": "Prezzo dell'elettricità Tariffa bassa"
+      },
+      "price_next_period": {
+        "name": "Prezzo dell'elettricità prossimo periodo tariffario"
+      },
+      "diagnostics_host": {
+        "name": "Diagnostica: fonte (host)"
+      },
+      "diagnostics_path": {
+        "name": "Diagnostica: percorso"
+      },
+      "diagnostics_filename": {
+        "name": "Diagnostica: nome del file"
+      },
+      "diagnostics_year": {
+        "name": "Diagnostica: anno di validità"
+      },
+      "diagnostics_last_checked": {
+        "name": "Diagnostica: ultimo controllo"
+      }
+    }
+  },
   "issues": {
     "manual_link_available": {
       "title": "È stato trovato un file tariffario funzionante per {operator}",

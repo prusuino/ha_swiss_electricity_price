@@ -83,6 +83,85 @@
       "already_configured": "Une autre entrée utilise déjà cette commune et ces produits tarifaires."
     }
   },
+  "entity": {
+    "binary_sensor": {
+      "high_tariff": {
+        "name": "Tarif haut actif"
+      }
+    },
+    "calendar": {
+      "tariff": {
+        "name": "Calendrier tarifaire"
+      }
+    },
+    "number": {
+      "national_levies": {
+        "name": "Redevances nationales sur l'électricité"
+      },
+      "vat": {
+        "name": "Taux de TVA"
+      },
+      "vat_exempt_levies": {
+        "name": "Taxes hors TVA"
+      }
+    },
+    "sensor": {
+      "tariff_rate": {
+        "name": "{product}"
+      },
+      "tariff_rate_high": {
+        "name": "{product} (Tarif haut)"
+      },
+      "tariff_rate_low": {
+        "name": "{product} (Tarif bas)"
+      },
+      "base_fee": {
+        "name": "{product} (Redevance de base)"
+      },
+      "manual_base_fee": {
+        "name": "Redevance de base"
+      },
+      "metering_fee": {
+        "name": "{product}"
+      },
+      "municipality_levy": {
+        "name": "Taxe communale {municipality}"
+      },
+      "cantonal_levy": {
+        "name": "Taxe cantonale {levy}"
+      },
+      "tariff_level": {
+        "name": "Niveau tarifaire"
+      },
+      "price_current": {
+        "name": "Prix actuel de l'électricité"
+      },
+      "price_high": {
+        "name": "Prix de l'électricité Tarif haut"
+      },
+      "price_low": {
+        "name": "Prix de l'électricité Tarif bas"
+      },
+      "price_next_period": {
+        "name": "Prix de l'électricité prochaine période tarifaire"
+      },
+      "diagnostics_host": {
+        "name": "Diagnostic : source (hôte)"
+      },
+      "diagnostics_path": {
+        "name": "Diagnostic : chemin"
+      },
+      "diagnostics_filename": {
+        "name": "Diagnostic : nom du fichier"
+      },
+      "diagnostics_year": {
+        "name": "Diagnostic : année de validité"
+      },
+      "diagnostics_last_checked": {
+        "name": "Diagnostic : dernière vérification"
+      }
+    }
+  },
   "issues": {
     "manual_link_available": {
       "title": "Un fichier tarifaire fonctionnel a été trouvé pour {operator}",

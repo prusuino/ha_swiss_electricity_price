@@ -256,6 +256,14 @@ async def refresh(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await hass.async_block_till_done()
 
 
+def enable_source_sensors(hass: HomeAssistant, entry_id: str = ENTRY_ID, prefix: str = PREFIX) -> None:
+    """Register the path and file-name diagnostic sensors before the setup, as an installation from before
+    they were disabled by default has them: an entity that is already registered stays enabled."""
+    registry = er.async_get(hass)
+    for part in ("path", "filename"):
+        registry.async_get_or_create("sensor", DOMAIN, f"{entry_id}_diagnostics_{part}", suggested_object_id=f"{prefix}_diagnostics_{part}")
+
+
 def name_of(hass: HomeAssistant, entity_id: str) -> str:
     """The name the integration gives the entity (the state's friendly name may carry the device name in front)."""
     registered = er.async_get(hass).async_get(entity_id)

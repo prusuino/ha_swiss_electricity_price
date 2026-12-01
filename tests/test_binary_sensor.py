@@ -19,7 +19,7 @@ async def test_on_during_the_high_tariff_window(hass: HomeAssistant, wednesday_m
     state = state_of(hass, HIGH_TARIFF)
     assert state.state == STATE_ON
     assert name_of(hass, HIGH_TARIFF) == "High Tariff Active"
-    assert state.attributes["icon"] == "mdi:trending-up"
+    assert "icon" not in state.attributes  # from icons.json: trending-up while on
     assert state.attributes["next_change"] == "2026-11-18T22:00:00+01:00"
     assert state.attributes["next_level"] == "Low tariff"
 
@@ -29,7 +29,7 @@ async def test_off_from_22_00_and_over_the_weekend(hass: HomeAssistant, wednesda
     await travel(hass, wednesday_morning, "2026-11-18 22:00:01+01:00")
     state = state_of(hass, HIGH_TARIFF)
     assert state.state == STATE_OFF
-    assert state.attributes["icon"] == "mdi:trending-down"
+    assert "icon" not in state.attributes  # from icons.json: trending-down otherwise
     assert state.attributes["next_change"] == "2026-11-19T06:00:00+01:00"
     assert state.attributes["next_level"] == "High tariff"
 

@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .coordinator import ElcomTariffCoordinator
 from .device import device_info, entity_id_prefix
-from .localization import t, tariff_level_text
+from .localization import tariff_level_text
 from .price_schedule import entry_level_product, entry_price_at, level_at, level_segments, segment_containing
 
 # Read from the coordinator; nothing is requested per entity.
@@ -38,13 +38,12 @@ class ElcomTariffCalendar(CoordinatorEntity[ElcomTariffCoordinator], CalendarEnt
     price in force during that stretch."""
 
     _attr_has_entity_name = True
-    _attr_icon = "mdi:calendar-clock"
+    _attr_translation_key = "tariff"
 
     def __init__(self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str) -> None:
         super().__init__(coordinator)
         self._entry = entry
         self._hass_ref = hass
-        self._attr_name = t("calendar_name", hass)
         self._attr_unique_id = f"{entry.entry_id}_tariff_calendar"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"calendar.{prefix}_tariff"

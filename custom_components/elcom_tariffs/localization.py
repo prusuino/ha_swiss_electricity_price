@@ -1,11 +1,12 @@
-"""Runtime string localization (entity names, device info, tariff-level labels).
+"""Runtime string localization (device info, tariff-level labels, calculation text).
 
-Home Assistant's built-in translation system (strings.json / translations/*.json)
-only covers config/options flow text. Entity names, device info, and the
-tariff-level / calculation text are set directly by this integration's Python
-code and are not covered by that mechanism, so we do our own minimal lookup
-here, keyed by hass.config.language. Falls back to English for any language we
-don't have strings for.
+Entity names come from Home Assistant's translation files (strings.json /
+translations/*.json, `entity.<platform>.<key>.name`). The device name, the
+tariff-level texts shown as states and attributes, the calculation text and
+the notification are put together by this integration's Python code and are
+not covered by that mechanism, so we do our own minimal lookup here, keyed by
+hass.config.language. Falls back to English for any language we don't have
+strings for.
 
 Raw tariff/product names and municipality names come directly from the
 selected operator's own tariff data and are never translated — they are the
@@ -66,102 +67,6 @@ STRINGS: dict[str, dict[str, str]] = {
         "fr": "Tarif unique",
         "it": "Tariffa unica",
     },
-    "tariff_status_sensor_name": {
-        "de": "Tarifstufe",
-        "en": "Tariff Level",
-        "fr": "Niveau tarifaire",
-        "it": "Livello tariffario",
-    },
-    "diagnostics_host_name": {
-        "de": "Diagnose: Quelle (Host)",
-        "en": "Diagnostics: Source (Host)",
-        "fr": "Diagnostic : source (hôte)",
-        "it": "Diagnostica: fonte (host)",
-    },
-    "diagnostics_path_name": {
-        "de": "Diagnose: Pfad",
-        "en": "Diagnostics: Path",
-        "fr": "Diagnostic : chemin",
-        "it": "Diagnostica: percorso",
-    },
-    "diagnostics_filename_name": {
-        "de": "Diagnose: Dateiname",
-        "en": "Diagnostics: File Name",
-        "fr": "Diagnostic : nom du fichier",
-        "it": "Diagnostica: nome del file",
-    },
-    "diagnostics_year_name": {
-        "de": "Diagnose: Gültigkeitsjahr",
-        "en": "Diagnostics: Validity Year",
-        "fr": "Diagnostic : année de validité",
-        "it": "Diagnostica: anno di validità",
-    },
-    "diagnostics_last_checked_name": {
-        "de": "Diagnose: Letzte Prüfung",
-        "en": "Diagnostics: Last Checked",
-        "fr": "Diagnostic : dernière vérification",
-        "it": "Diagnostica: ultimo controllo",
-    },
-    "municipality_levy_prefix": {
-        "de": "Gemeindeabgabe",
-        "en": "Municipality Levy",
-        "fr": "Taxe communale",
-        "it": "Tassa comunale",
-    },
-    "current_price_name": {
-        "de": "Strompreis aktuell",
-        "en": "Current Electricity Price",
-        "fr": "Prix actuel de l'électricité",
-        "it": "Prezzo attuale dell'elettricità",
-    },
-    "price_level_name": {
-        "de": "Strompreis {level}",
-        "en": "Electricity Price {level}",
-        "fr": "Prix de l'électricité {level}",
-        "it": "Prezzo dell'elettricità {level}",
-    },
-    "national_levies_name": {
-        "de": "Nationale Stromabgaben",
-        "en": "National Electricity Levies",
-        "fr": "Redevances nationales sur l'électricité",
-        "it": "Oneri nazionali sull'elettricità",
-    },
-    "vat_name": {
-        "de": "MWST-Satz",
-        "en": "VAT Rate",
-        "fr": "Taux de TVA",
-        "it": "Aliquota IVA",
-    },
-    "vat_exempt_levies_name": {
-        "de": "Abgaben ohne MWST",
-        "en": "Levies Exempt from VAT",
-        "fr": "Taxes hors TVA",
-        "it": "Tasse esenti da IVA",
-    },
-    "cantonal_levy_prefix": {
-        "de": "Kantonale Abgabe",
-        "en": "Cantonal Levy",
-        "fr": "Taxe cantonale",
-        "it": "Tassa cantonale",
-    },
-    "grid_fee_name": {
-        "de": "Grundgebühr",
-        "en": "Base Fee",
-        "fr": "Redevance de base",
-        "it": "Tassa di base",
-    },
-    "next_period_price_name": {
-        "de": "Strompreis nächste Tarifperiode",
-        "en": "Electricity Price Next Tariff Period",
-        "fr": "Prix de l'électricité prochaine période tarifaire",
-        "it": "Prezzo dell'elettricità prossimo periodo tariffario",
-    },
-    "calendar_name": {
-        "de": "Tarifkalender",
-        "en": "Tariff Calendar",
-        "fr": "Calendrier tarifaire",
-        "it": "Calendario tariffario",
-    },
     "next_period_notification_title": {
         "de": "Neue Stromtarife ab {date}",
         "en": "New electricity tariffs from {date}",
@@ -193,12 +98,6 @@ STRINGS: dict[str, dict[str, str]] = {
             "tariffa bassa {old_low:.2f} → {new_low:.2f} ct./kWh ({low_pct:+.1f} %). "
             "Dettagli nel sensore «Prezzo dell'elettricità prossimo periodo tariffario»."
         ),
-    },
-    "high_tariff_name": {
-        "de": "Hochtarif aktiv",
-        "en": "High Tariff Active",
-        "fr": "Tarif haut actif",
-        "it": "Tariffa alta attiva",
     },
     "weekday_mo": {"de": "Montag", "en": "Monday", "fr": "Lundi", "it": "Lunedì"},
     "weekday_tu": {"de": "Dienstag", "en": "Tuesday", "fr": "Mardi", "it": "Martedì"},

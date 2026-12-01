@@ -35,6 +35,7 @@ from .common import (
     TAXE,
     automatic_entry,
     device_of,
+    enable_source_sensors,
     name_of,
     next_year,
     refresh,
@@ -251,6 +252,7 @@ async def test_only_what_the_entry_is_set_to_starts_enabled(hass: HomeAssistant,
 
 
 async def test_diagnostic_sensors_tell_where_the_file_comes_from(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    enable_source_sensors(hass)
     await setup_entry(hass, automatic_entry())
     host = state_of(hass, f"sensor.{PREFIX}_diagnostics_host")
     assert host.state == "example.invalid"
@@ -270,6 +272,7 @@ async def test_the_validity_year_falls_back_to_the_file_name(hass: HomeAssistant
     undated = [{key: value for key, value in record.items() if key not in ("startDate", "endDate")} for record in (ENERGY, GRID, FEES)]
     operator_host.files["https://example.invalid/tarife_2026.json"] = sample_file(*undated)
     entry = automatic_entry({"tariff_url": "https://example.invalid/tarife_2026.json", CONF_GRID_PRODUCT: "Basic Netz"})
+    enable_source_sensors(hass)
     await setup_entry(hass, entry)
     year = state_of(hass, f"sensor.{PREFIX}_diagnostics_year")
     assert year.state == "2026"

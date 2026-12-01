@@ -186,7 +186,6 @@ class ElcomTariffSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity)
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:flash"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry,
@@ -196,7 +195,8 @@ class ElcomTariffSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity)
         self._hass_ref = hass
         self._category = category
         self._name_key = name
-        self._attr_name = name
+        self._attr_translation_key = "tariff_rate"
+        self._attr_translation_placeholders = {"product": name}
         self._attr_unique_id = f"{entry.entry_id}_{category}_{slug}"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_{category}_{slug}"
@@ -237,7 +237,6 @@ class ElcomTariffLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEn
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:flash-outline"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry,
@@ -248,8 +247,8 @@ class ElcomTariffLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEn
         self._name_key = name
         self._level_key = level_key
         suffix = "high" if level_key == "high_rp_kwh" else "low"
-        level_label = t("tariff_level_high", hass) if suffix == "high" else t("tariff_level_low", hass)
-        self._attr_name = f"{name} ({level_label})"
+        self._attr_translation_key = f"tariff_rate_{suffix}"
+        self._attr_translation_placeholders = {"product": name}
         self._attr_unique_id = f"{entry.entry_id}_{category}_{slug}_{suffix}"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_{category}_{slug}_{suffix}"
@@ -288,7 +287,6 @@ class ElcomBaseFeeSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity
     price sensors, which is why it is a separate entity."""
 
     _attr_has_entity_name = True
-    _attr_icon = "mdi:cash"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry,
@@ -297,7 +295,8 @@ class ElcomBaseFeeSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity
         super().__init__(coordinator)
         self._category = category
         self._name_key = name
-        self._attr_name = f"{name} ({t('grid_fee_name', hass)})"
+        self._attr_translation_key = "base_fee"
+        self._attr_translation_placeholders = {"product": name}
         selected = entry.data.get(CONF_ENERGY_PRODUCT if category == "energy" else CONF_GRID_PRODUCT)
         self._attr_entity_registry_enabled_default = not selected or name == selected
         self._attr_unique_id = f"{entry.entry_id}_{category}_{slug}_base_fee"
@@ -381,10 +380,10 @@ class _ElcomDiagnosticSensorBase(CoordinatorEntity[ElcomTariffCoordinator], Sens
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry,
-        prefix: str, name_key: str, id_suffix: str,
+        prefix: str, id_suffix: str,
     ) -> None:
         super().__init__(coordinator)
-        self._attr_name = t(name_key, hass)
+        self._attr_translation_key = f"diagnostics_{id_suffix}"
         self._attr_unique_id = f"{entry.entry_id}_diagnostics_{id_suffix}"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_diagnostics_{id_suffix}"
@@ -398,10 +397,9 @@ class ElcomDiagnosticHostSensor(_ElcomDiagnosticSensorBase):
     to fit the diagnostics card. The full URL is available as an attribute
     for copy-pasting."""
 
-    _attr_icon = "mdi:web"
 
     def __init__(self, hass, coordinator, entry, prefix):
-        super().__init__(hass, coordinator, entry, prefix, "diagnostics_host_name", "host")
+        super().__init__(hass, coordinator, entry, prefix, "host")
 
     @property
     def native_value(self):
@@ -418,12 +416,14 @@ class ElcomDiagnosticHostSensor(_ElcomDiagnosticSensorBase):
 
 class ElcomDiagnosticPathSensor(_ElcomDiagnosticSensorBase):
     """Directory portion of the resolved tariff-file URL (without the
-    filename, which has its own sensor)."""
+    filename, which has its own sensor). Disabled by default: the host
+    sensor carries the full URL as an attribute."""
 
-    _attr_icon = "mdi:folder-outline"
+    _attr_entity_registry_enabled_default = False
+
 
     def __init__(self, hass, coordinator, entry, prefix):
-        super().__init__(hass, coordinator, entry, prefix, "diagnostics_path_name", "path")
+        super().__init__(hass, coordinator, entry, prefix, "path")
 
     @property
     def native_value(self):
@@ -431,12 +431,15 @@ class ElcomDiagnosticPathSensor(_ElcomDiagnosticSensorBase):
 
 
 class ElcomDiagnosticFilenameSensor(_ElcomDiagnosticSensorBase):
-    """The current tariff file's name, taken from the resolved URL."""
+    """The current tariff file's name, taken from the resolved URL.
+    Disabled by default: the host sensor carries the full URL as an
+    attribute."""
 
-    _attr_icon = "mdi:file-outline"
+    _attr_entity_registry_enabled_default = False
+
 
     def __init__(self, hass, coordinator, entry, prefix):
-        super().__init__(hass, coordinator, entry, prefix, "diagnostics_filename_name", "filename")
+        super().__init__(hass, coordinator, entry, prefix, "filename")
 
     @property
     def native_value(self):
@@ -450,10 +453,9 @@ class ElcomDiagnosticYearSensor(_ElcomDiagnosticSensorBase):
     disagree). Falls back to a year found in the filename only if the data
     itself has no startDate."""
 
-    _attr_icon = "mdi:calendar-outline"
 
     def __init__(self, hass, coordinator, entry, prefix):
-        super().__init__(hass, coordinator, entry, prefix, "diagnostics_year_name", "year")
+        super().__init__(hass, coordinator, entry, prefix, "year")
 
     @property
     def native_value(self):
@@ -470,10 +472,9 @@ class ElcomDiagnosticLastCheckedSensor(_ElcomDiagnosticSensorBase):
     """When the tariff file was last successfully fetched and parsed."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
-    _attr_icon = "mdi:clock-check-outline"
 
     def __init__(self, hass, coordinator, entry, prefix):
-        super().__init__(hass, coordinator, entry, prefix, "diagnostics_last_checked_name", "last_checked")
+        super().__init__(hass, coordinator, entry, prefix, "last_checked")
 
     @property
     def native_value(self):
@@ -486,7 +487,6 @@ class ElcomTariffStatusSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
     low tariff — resolved against the clock on every read."""
 
     _attr_has_entity_name = True
-    _attr_icon = "mdi:clock-time-eight-outline"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str
@@ -494,7 +494,7 @@ class ElcomTariffStatusSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         super().__init__(coordinator)
         self._entry = entry
         self._hass_ref = hass
-        self._attr_name = t("tariff_status_sensor_name", hass)
+        self._attr_translation_key = "tariff_level"
         self._attr_unique_id = f"{entry.entry_id}_tariff_status"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_tariff_level"
@@ -528,7 +528,6 @@ class ElcomMeteringSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntit
     """Fixed metering fee (CHF/month as a rule; the unit follows the operator's file)."""
 
     _attr_has_entity_name = True
-    _attr_icon = "mdi:meter-electric"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry,
@@ -536,7 +535,8 @@ class ElcomMeteringSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntit
     ) -> None:
         super().__init__(coordinator)
         self._name_key = name
-        self._attr_name = name
+        self._attr_translation_key = "metering_fee"
+        self._attr_translation_placeholders = {"product": name}
         self._attr_unique_id = f"{entry.entry_id}_metering_{slug}"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_metering_{slug}"
@@ -574,7 +574,6 @@ class ElcomMunicipalityLevySensor(CoordinatorEntity[ElcomTariffCoordinator], Sen
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "Rp/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:town-hall"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry,
@@ -582,7 +581,8 @@ class ElcomMunicipalityLevySensor(CoordinatorEntity[ElcomTariffCoordinator], Sen
     ) -> None:
         super().__init__(coordinator)
         self._name_key = name
-        self._attr_name = f"{t('municipality_levy_prefix', hass)} {name}"
+        self._attr_translation_key = "municipality_levy"
+        self._attr_translation_placeholders = {"municipality": name}
         # An operator can serve hundreds of municipalities; only the one the
         # entry was set up for starts enabled (all of them without a choice).
         selected = entry.data.get(CONF_MUNICIPALITY)
@@ -630,7 +630,6 @@ class ElcomCantonalLevySensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "Rp/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:bank"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry,
@@ -639,7 +638,8 @@ class ElcomCantonalLevySensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         super().__init__(coordinator)
         self._entry = entry
         self._name_key = name
-        self._attr_name = f"{t('cantonal_levy_prefix', hass)} {name}"
+        self._attr_translation_key = "cantonal_levy"
+        self._attr_translation_placeholders = {"levy": name}
         chosen = entry.data.get(CONF_CANTONAL_LEVIES) or []
         count = len((coordinator.data or {}).get("cantonal", {}))
         self._attr_entity_registry_enabled_default = name in chosen or count <= 4
@@ -742,7 +742,6 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:cash-multiple"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str
@@ -750,7 +749,7 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         super().__init__(coordinator)
         self._entry = entry
         self._hass_ref = hass
-        self._attr_name = t("current_price_name", hass)
+        self._attr_translation_key = "price_current"
         self._attr_unique_id = f"{entry.entry_id}_price_current"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_price_current"
@@ -819,7 +818,6 @@ class ElcomPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEnt
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:cash-multiple"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, level: str, prefix: str
@@ -828,8 +826,7 @@ class ElcomPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEnt
         self._entry = entry
         self._hass_ref = hass
         self._level = level
-        label = t("tariff_level_high", hass) if level == "high" else t("tariff_level_low", hass)
-        self._attr_name = t("price_level_name", hass, level=label)
+        self._attr_translation_key = f"price_{level}"
         self._attr_unique_id = f"{entry.entry_id}_price_{level}"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_price_{level}"
@@ -891,7 +888,6 @@ class ElcomNextPeriodPriceSensor(CoordinatorEntity[ElcomTariffCoordinator], Sens
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:calendar-arrow-right"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str
@@ -899,7 +895,7 @@ class ElcomNextPeriodPriceSensor(CoordinatorEntity[ElcomTariffCoordinator], Sens
         super().__init__(coordinator)
         self._entry = entry
         self._hass_ref = hass
-        self._attr_name = t("next_period_price_name", hass)
+        self._attr_translation_key = "price_next_period"
         self._attr_unique_id = f"{entry.entry_id}_price_next_period"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_price_next_period"
@@ -1000,14 +996,13 @@ class ElcomManualTariffLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], Se
     tariff — resolved against the clock on every read."""
 
     _attr_has_entity_name = True
-    _attr_icon = "mdi:clock-time-eight-outline"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str
     ) -> None:
         super().__init__(coordinator)
         self._hass_ref = hass
-        self._attr_name = t("tariff_status_sensor_name", hass)
+        self._attr_translation_key = "tariff_level"
         self._attr_unique_id = f"{entry.entry_id}_tariff_status"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_tariff_level"
@@ -1035,7 +1030,6 @@ class ElcomManualPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], S
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:cash-multiple"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str
@@ -1043,7 +1037,7 @@ class ElcomManualPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], S
         super().__init__(coordinator)
         self._entry = entry
         self._hass_ref = hass
-        self._attr_name = t("current_price_name", hass)
+        self._attr_translation_key = "price_current"
         self._attr_unique_id = f"{entry.entry_id}_price_current"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_price_current"
@@ -1085,7 +1079,6 @@ class ElcomManualPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], Sen
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:cash-multiple"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, level: str, prefix: str
@@ -1093,8 +1086,7 @@ class ElcomManualPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], Sen
         super().__init__(coordinator)
         self._entry = entry
         self._level = level
-        label = t("tariff_level_high", hass) if level == "high" else t("tariff_level_low", hass)
-        self._attr_name = t("price_level_name", hass, level=label)
+        self._attr_translation_key = f"price_{level}"
         self._attr_unique_id = f"{entry.entry_id}_price_{level}"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_price_{level}"
@@ -1113,13 +1105,12 @@ class ElcomManualGridFeeSensor(CoordinatorEntity[ElcomTariffCoordinator], Sensor
 
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/month"
-    _attr_icon = "mdi:meter-electric"
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str
     ) -> None:
         super().__init__(coordinator)
-        self._attr_name = t("grid_fee_name", hass)
+        self._attr_translation_key = "manual_base_fee"
         self._attr_unique_id = f"{entry.entry_id}_grid_fee"
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_base_fee"
