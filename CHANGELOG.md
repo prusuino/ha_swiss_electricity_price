@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.14.0 — 2026-12-01
 
 - **Quality scale: Gold.** Entity names and icons now come from Home Assistant's translation files (German, English, French, Italian) instead of the integration's own lookup and the code, and the integration meets the Gold rules of the Home Assistant integration quality scale (before: Silver). The texts shown as a state or in an attribute — the tariff level, the calculation — stay where they were.
 - **What you notice: nothing on an existing installation.** Names read as before, with the device name in front and the same wording in each language; entity ids, values, units, attributes and history are unchanged, and a name you set yourself is kept. The high-tariff binary sensor still shows the rising or falling arrow, now chosen by Home Assistant from its state (the `icon` attribute is gone). On a new installation the two diagnostic sensors `..._diagnostics_path` and `..._diagnostics_filename` start disabled — the host sensor carries the full address of the tariff file as an attribute; they can be enabled in their entity settings. As before, only the base fees, municipal levies and cantonal levies that belong to your choice start enabled.
