@@ -25,6 +25,7 @@ def _dynamic_summary(d: dict) -> dict[str, Any]:
         "dynamic": True,
         "dynamic_url": d.get("dynamic_url"),
         "dynamic_component": d.get("dynamic_component"),
+        "dynamic_shared": bool(d.get("dynamic_shared")),
         "dynamic_read": bool(d.get("dynamic_active")),
         "dynamic_slots": len(slots),
         "dynamic_first": slots[0]["start"].isoformat() if slots else None,

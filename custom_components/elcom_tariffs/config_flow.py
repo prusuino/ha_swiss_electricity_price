@@ -75,7 +75,7 @@ from .directory import (
     async_resolve_tariff_url,
     async_verify_direct_links,
 )
-from .dynamic_prices import COMPONENTS, async_fetch_slots, dynamic_url, is_dynamic
+from .dynamic_prices import COMPONENTS, async_fetch_slots, dynamic_url, is_dynamic, shared_address
 from .localization import t
 from .municipal_levy import choice_records, is_levy_product, needs_choice, offers_choice, record_labels
 from .tariff_period import select_current_tariffs
@@ -435,6 +435,14 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         placeholders = {"operator": self._selected["name"]}
 
         if user_input is not None:
+            # A dynamic product the file gives the address of another one:
+            # the prices read there would be the other product's.
+            shared = shared_address(_current_tariffs(self._raw))
+            for tariff_type, field in (("electricity", CONF_ENERGY_PRODUCT), ("grid", CONF_GRID_PRODUCT)):
+                if (tariff_type, user_input[field]) in shared:
+                    errors["base"] = "dynamic_prices_shared"
+                    placeholders["product"] = user_input[field]
+        if user_input is not None and not errors:
             missing = await self._async_dynamic_prices_missing(
                 user_input[CONF_ENERGY_PRODUCT], user_input[CONF_GRID_PRODUCT]
             )
@@ -709,8 +717,15 @@ class ElcomTariffOptionsFlow(OptionsFlow):
         # choose between (see municipal_levy.py).
         levy = data.get("municipalities", {}).get(entry.data.get(CONF_MUNICIPALITY) or "")
         levy_labels = record_labels(choice_records(levy)) if selectable and offers_choice(levy) else {}
+        placeholders = {"operator": entry.data.get(CONF_OPERATOR_NAME, "")}
 
-        if user_input is not None:
+        if user_input is not None and selectable:
+            for kind, field in (("energy", CONF_ENERGY_PRODUCT), ("grid", CONF_GRID_PRODUCT)):
+                chosen_name = user_input[field]
+                if chosen_name != entry.data.get(field) and data[kind].get(chosen_name, {}).get("dynamic_shared"):
+                    errors["base"] = "dynamic_prices_shared"
+                    placeholders["product"] = chosen_name
+        if user_input is not None and not errors:
             options = {
                 CONF_NATIONAL_LEVIES_RP: user_input[CONF_NATIONAL_LEVIES_RP],
                 CONF_VAT_PERCENT: user_input[CONF_VAT_PERCENT],
@@ -806,5 +821,5 @@ class ElcomTariffOptionsFlow(OptionsFlow):
             step_id="init",
             data_schema=vol.Schema(fields),
             errors=errors,
-            description_placeholders={"operator": entry.data.get(CONF_OPERATOR_NAME, "")},
+            description_placeholders=placeholders,
         )

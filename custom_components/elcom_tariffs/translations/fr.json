@@ -59,7 +59,8 @@
       "manual_url_needs_operator": "Une URL manuelle a été saisie mais aucun opérateur n'a été sélectionné. Veuillez aussi sélectionner l'opérateur auquel appartient cette URL.",
       "invalid_time": "Veuillez saisir les heures au format HH:MM (p. ex. 06:00).",
       "choose_levy": "Cochez au moins une taxe communale.",
-      "dynamic_prices_unavailable": "{operator} publie «{product}» comme tarif dynamique, mais ses prix n'ont pas pu être lus à l'instant. Réessayez plus tard ou choisissez un autre produit."
+      "dynamic_prices_unavailable": "{operator} publie «{product}» comme tarif dynamique, mais ses prix n'ont pas pu être lus à l'instant. Réessayez plus tard ou choisissez un autre produit.",
+      "dynamic_prices_shared": "{operator} publie «{product}» à la même adresse qu'un autre de ses tarifs dynamiques. Les prix lus à cet endroit ne peuvent pas être distingués et pourraient être ceux de l'autre tarif. Le produit ne sera utilisable que lorsque le fichier du gestionnaire indiquera une adresse propre. Choisissez un autre produit."
     }
   },
   "options": {
@@ -81,7 +82,8 @@
       }
     },
     "error": {
-      "already_configured": "Une autre entrée utilise déjà cette commune et ces produits tarifaires."
+      "already_configured": "Une autre entrée utilise déjà cette commune et ces produits tarifaires.",
+      "dynamic_prices_shared": "{operator} publie «{product}» à la même adresse qu'un autre de ses tarifs dynamiques. Les prix lus à cet endroit ne peuvent pas être distingués et pourraient être ceux de l'autre tarif. Le produit ne sera utilisable que lorsque le fichier du gestionnaire indiquera une adresse propre. Choisissez un autre produit."
     }
   },
   "entity": {

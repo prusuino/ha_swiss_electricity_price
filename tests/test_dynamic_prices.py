@@ -20,6 +20,7 @@ from custom_components.elcom_tariffs.dynamic_prices import (
     parse_slots,
     request_url,
     request_window,
+    shared_address,
     slot_at,
 )
 
@@ -247,3 +248,35 @@ async def test_the_prices_are_fetched_with_the_period_and_the_given_headers():
 async def test_a_refused_request_raises():
     with pytest.raises(RuntimeError, match="HTTP 400"):
         await async_fetch_slots(_Session(_Response({"detail": "too far ahead"}, 400)), API, "grid", at("2026-12-02 00:40:00"))
+
+
+def _at_address(name: str, url: str, tariff_type: str = "grid") -> dict:
+    return {**DYNAMIC_GRID, "tariffType": tariff_type, "tariffName": name, "prices": {"dynamic": {"url": url}}}
+
+
+def test_products_that_share_an_address_cannot_be_told_apart() -> None:
+    shared = API + "/shared"
+    records = [
+        DYNAMIC_GRID,
+        DYNAMIC_ENERGY,
+        _at_address("Netz Haushalt dynamisch", "example.invalid/api/v1/tariffs/shared"),  # no scheme
+        _at_address("Netz Gewerbe dynamisch", shared + "/"),
+        _at_address("Netz Haushalt dynamisch", shared),  # next year's record of the same product
+        _at_address("Energie am selben Ort", shared, "electricity"),  # another type reads another component
+    ]
+    assert shared_address(records) == {("grid", "Netz Haushalt dynamisch"), ("grid", "Netz Gewerbe dynamisch")}
+    parsed = ElcomTariffCoordinator._parse_tariff_records(records)
+    assert parsed["grid"]["Netz Gewerbe dynamisch"]["dynamic_shared"] is True
+    assert parsed["grid"]["Netz dynamisch"]["dynamic_shared"] is False
+    assert parsed["energy"]["Energie am selben Ort"]["dynamic_shared"] is False
+
+
+def test_a_query_tells_products_at_one_address_apart() -> None:
+    records = [_at_address("A", API + "?tariff_name=a"), _at_address("B", API + "?tariff_name=b")]
+    assert shared_address(records) == set()
+
+
+def test_the_product_an_address_is_known_to_answer_for_stays_usable() -> None:
+    address = "e-ckw-public-data.de-c1.eu1.cloudhub.io/api/v1/netzinformationen/energie/dynamische-preise"
+    records = [_at_address("CKW Netz Home dynamic", address), _at_address("CKW Netz Business dynamic", address)]
+    assert shared_address(records) == {("grid", "CKW Netz Business dynamic")}

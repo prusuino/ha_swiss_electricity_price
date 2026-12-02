@@ -21,7 +21,10 @@ from custom_components.elcom_tariffs.const import (
     CONF_GRID_INCLUDES_LEVIES,
     CONF_GRID_PRODUCT,
     CONF_MUNICIPALITY,
+    CONF_NATIONAL_LEVIES_RP,
     CONF_OPERATOR_ID,
+    CONF_VAT_EXEMPT_LEVIES_RP,
+    CONF_VAT_PERCENT,
     DOMAIN,
 )
 from custom_components.elcom_tariffs.diagnostics import async_get_config_entry_diagnostics
@@ -327,3 +330,50 @@ async def test_setup_refuses_a_dynamic_product_whose_prices_cannot_be_read(hass:
     # with another product the setup goes through
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {**chosen, CONF_GRID_PRODUCT: "Basic Netz"})
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+SHARED_URL = API + "/shared"
+SHARED_HOME = {**DYNAMIC_GRID, "tariffName": "Netz Haushalt dynamisch", "prices": {"dynamic": {"url": SHARED_URL}}}
+SHARED_BUSINESS = {**DYNAMIC_GRID, "tariffName": "Netz Gewerbe dynamisch", "prices": {"dynamic": {"url": SHARED_URL}}}
+
+
+@pytest.fixture
+def shared_host(operator_host, dynamic_host):
+    """Two dynamic grid products the file gives one and the same address."""
+    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, DYNAMIC_GRID, SHARED_HOME, SHARED_BUSINESS, *TARIFFS_2027)
+    dynamic_host.answers[SHARED_URL] = published(TODAY, grid=rising)
+    return dynamic_host
+
+
+async def test_setup_refuses_a_dynamic_product_that_shares_its_address(hass: HomeAssistant, wednesday_morning, shared_host) -> None:
+    result = await _location_step(hass)
+    chosen = {CONF_MUNICIPALITY: "Musterwil", CONF_ENERGY_PRODUCT: "Basic Energie", CONF_GRID_PRODUCT: "Netz Gewerbe dynamisch", CONF_GRID_INCLUDES_LEVIES: True}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], chosen)
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "location"
+    assert result["errors"] == {"base": "dynamic_prices_shared"}
+    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "product": "Netz Gewerbe dynamisch"}
+    assert shared_host.calls == []  # the address is not even asked
+
+    # a dynamic product with an address of its own goes through
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {**chosen, CONF_GRID_PRODUCT: "Netz dynamisch"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+async def test_the_configure_dialog_refuses_it_too(hass: HomeAssistant, wednesday_morning, shared_host) -> None:
+    entry = await setup_entry(hass, automatic_entry())
+    figures = {CONF_NATIONAL_LEVIES_RP: 1.5, CONF_VAT_PERCENT: 8.1, CONF_VAT_EXEMPT_LEVIES_RP: 0.0}
+    selection = {CONF_MUNICIPALITY: "Musterwil", CONF_ENERGY_PRODUCT: "Basic Energie", CONF_GRID_PRODUCT: "Netz Haushalt dynamisch"}
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {**selection, **figures})
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "dynamic_prices_shared"}
+    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "product": "Netz Haushalt dynamisch"}
+    assert entry.data[CONF_GRID_PRODUCT] == "Doppel Netz"
+
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {**selection, **figures, CONF_GRID_PRODUCT: "Netz dynamisch"})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_GRID_PRODUCT] == "Netz dynamisch"
+    await hass.async_block_till_done()
+    products = (await async_get_config_entry_diagnostics(hass, entry))["coordinator"]["grid_products"]
+    assert products["Netz Gewerbe dynamisch"]["dynamic_shared"] is True
+    assert products["Netz dynamisch"]["dynamic_shared"] is False

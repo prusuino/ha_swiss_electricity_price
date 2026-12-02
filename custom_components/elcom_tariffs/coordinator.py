@@ -70,6 +70,7 @@ from .dynamic_prices import (
     is_dynamic,
     merge_slots,
     next_read_delay,
+    shared_address,
     slot_at,
 )
 from .localization import t
@@ -869,6 +870,8 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         secondary_meter_records: dict[str, list[dict]] = {}
         levy_products: list[tuple[str, dict]] = []
         has_regional_fees = False
+        # Dynamic products the file gives the address of another product.
+        shared = shared_address(tariffs)
         for t in tariffs:
             ttype = t.get("tariffType")
             name = t.get("tariffName", "")
@@ -880,7 +883,9 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
                         # published by the quarter-hour at the address the
                         # record names (see dynamic_prices.py). They are
                         # read only for the product an entry is set to.
-                        (energy_tariffs if ttype == "electricity" else grid_tariffs)[name] = cls._parse_dynamic_tariff(t)
+                        parsed_dynamic = cls._parse_dynamic_tariff(t)
+                        parsed_dynamic["dynamic_shared"] = (ttype, name) in shared
+                        (energy_tariffs if ttype == "electricity" else grid_tariffs)[name] = parsed_dynamic
                         continue
                     # No time windows, or every window priced at zero, and
                     # no address to read prices from: an operator that

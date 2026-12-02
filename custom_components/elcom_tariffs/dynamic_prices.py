@@ -43,6 +43,14 @@ _MAX_AHEAD = timedelta(hours=35)
 
 _KWH_UNITS = {"chf_kwh", "chf/kwh"}
 
+# An address several products of a file share, and the one product it has
+# been checked to answer for (see shared_address). CKW lists a household
+# and a business grid tariff at one address; asked without a tariff name
+# it returns the household prices, and the business prices differ.
+_ANSWERS_FOR = {
+    "e-ckw-public-data.de-c1.eu1.cloudhub.io/api/v1/netzinformationen/energie/dynamische-preise": "CKW Netz Home dynamic",
+}
+
 # How long to wait for the next read: an hour as a rule (the next day's
 # prices appear some time in the afternoon or evening, at an hour that
 # differs per operator), sooner while the present moment has no price, and
@@ -74,6 +82,36 @@ def dynamic_url(record: dict) -> str | None:
     if parts.scheme not in ("http", "https") or not parts.netloc:
         return None
     return url
+
+
+def _address_key(url: str) -> str:
+    """An address without its scheme and a trailing slash, for comparing."""
+    parts = urlsplit(url)
+    key = parts.netloc.lower() + parts.path.rstrip("/")
+    return key + ("?" + parts.query if parts.query else "")
+
+
+def shared_address(records: list[dict]) -> set[tuple[str, str]]:
+    """The dynamic products of one set of records that cannot be priced
+    because the file gives them the address of another product of the same
+    type: `(tariffType, tariffName)` each. The address answers for one
+    product only, and nothing in the file says for which. Where that has
+    been checked (`_ANSWERS_FOR`), the product it answers for stays
+    usable; otherwise all that share the address are named."""
+    groups: dict[tuple[str, str], list[str]] = {}
+    for record in records:
+        url = dynamic_url(record) if is_dynamic(record) else None
+        name = record.get("tariffName") or ""
+        if url is None or not name:
+            continue
+        names = groups.setdefault((str(record.get("tariffType")), _address_key(url)), [])
+        if name not in names:
+            names.append(name)
+    shared: set[tuple[str, str]] = set()
+    for (tariff_type, address), names in groups.items():
+        if len(names) > 1:
+            shared.update((tariff_type, name) for name in names if name != _ANSWERS_FOR.get(address))
+    return shared
 
 
 def request_window(now: datetime) -> tuple[datetime, datetime]:
