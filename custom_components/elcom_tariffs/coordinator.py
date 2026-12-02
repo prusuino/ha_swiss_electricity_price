@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 
@@ -61,6 +62,16 @@ from .const import (
     UPDATE_INTERVAL_HOURS,
 )
 from .directory import async_fetch_operator_url, async_resolve_tariff_url
+from .dynamic_prices import (
+    COMPONENTS,
+    LEVEL_DYNAMIC,
+    async_fetch_slots,
+    dynamic_url,
+    is_dynamic,
+    merge_slots,
+    next_read_delay,
+    slot_at,
+)
 from .localization import t
 from .municipal_levy import applied_text, assign_keys, choice_records, is_levy_product, needs_choice, record_labels
 from .municipal_levy import resolve as resolve_municipal_levy
@@ -212,7 +223,14 @@ def _current_window(windows: list[dict], now: datetime) -> dict | None:
 def current_rate(product: dict, now: datetime) -> tuple[float | None, str | None]:
     """The (Rp/kWh, level key) of a parsed product that applies at `now`,
     or (None, None) when none of its windows covers that moment. Evaluated
-    by the entities on every read — never cached in coordinator data."""
+    by the entities on every read — never cached in coordinator data.
+
+    A dynamic product (see dynamic_prices.py) has no windows: its rate is
+    the one the operator published for the quarter of an hour, and there
+    is none while that has not been read."""
+    if product.get("dynamic"):
+        slot = slot_at(product.get("slots") or [], now)
+        return (slot["rp_kwh"], LEVEL_DYNAMIC) if slot else (None, None)
     active = _current_window(product.get("windows", []), now)
     if active is None:
         return None, None
@@ -223,9 +241,12 @@ def next_switch_time(products: Iterable[dict], now: datetime) -> datetime:
     """The next wall-clock moment at which the active window of any of the
     given products can change: the earliest from/to boundary after `now`.
     Midnight is always included, since weekday- or month-restricted windows
-    switch there without any from/to boundary of their own."""
+    switch there without any from/to boundary of their own. A dynamic
+    product the entry is set to can change at every quarter of an hour."""
     boundaries = {0}
     for product in products:
+        if product.get("dynamic_active"):
+            boundaries.update(range(0, _MINUTES_PER_DAY, 15))
         for w in product.get("windows", []):
             boundaries.add(w["from_min"] % _MINUTES_PER_DAY)
             boundaries.add(w["to_min"] % _MINUTES_PER_DAY)
@@ -236,6 +257,16 @@ def next_switch_time(products: Iterable[dict], now: datetime) -> datetime:
             candidate += timedelta(days=1)
         candidates.append(candidate)
     return min(candidates)
+
+
+def is_priced(record: dict) -> bool:
+    """True for an energy or grid record a price can be worked out for:
+    it has price windows that are not all zero, or it is a dynamic product
+    that names the address of its prices."""
+    raw_windows = (record.get("prices") or {}).get("energy") or []
+    if raw_windows and any(w.get("price") for w in raw_windows):
+        return True
+    return is_dynamic(record) and dynamic_url(record) is not None
 
 
 def _price_level(all_prices: list[float], price: float) -> str:
@@ -304,7 +335,7 @@ class _ElcomBaseCoordinator(DataUpdateCoordinator[dict]):
 
     @callback
     def _async_arm_switch_timer(self, data: dict) -> None:
-        self.async_cancel_switch_timer()
+        self._async_drop_switch_timer()
         when = next_switch_time(self._switch_products(data), dt_util.now())
         self._unsub_switch_timer = async_track_point_in_time(self.hass, self._async_switch_fired, when)
 
@@ -325,11 +356,15 @@ class _ElcomBaseCoordinator(DataUpdateCoordinator[dict]):
             self._async_arm_switch_timer(self.data)
 
     @callback
-    def async_cancel_switch_timer(self) -> None:
-        """Registered with entry.async_on_unload so no timer outlives the entry."""
+    def _async_drop_switch_timer(self) -> None:
         if self._unsub_switch_timer is not None:
             self._unsub_switch_timer()
             self._unsub_switch_timer = None
+
+    @callback
+    def async_cancel_switch_timer(self) -> None:
+        """Registered with entry.async_on_unload so no timer outlives the entry."""
+        self._async_drop_switch_timer()
 
 
 class ElcomTariffCoordinator(_ElcomBaseCoordinator):
@@ -338,9 +373,96 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, entry, timedelta(hours=UPDATE_INTERVAL_HOURS))
+        # The published quarter-hour prices of the dynamic products this
+        # entry is set to, by (address, component). They outlive the daily
+        # read of the tariff file, which builds the products anew.
+        self._dynamic_store: dict[tuple[str, str], list[dict]] = {}
+        self._dynamic_failed: set[tuple[str, str]] = set()
+        self._unsub_dynamic_timer: CALLBACK_TYPE | None = None
 
     def _switch_products(self, data: dict) -> list[dict]:
         return [*data.get("energy", {}).values(), *data.get("grid", {}).values()]
+
+    def _dynamic_products(self, data: dict) -> list[dict]:
+        """The dynamic products among the two this entry is set to. The
+        operator's other dynamic products are never read."""
+        entry_data = self.config_entry.data
+        chosen = (
+            data.get("energy", {}).get(entry_data.get(CONF_ENERGY_PRODUCT) or ""),
+            data.get("grid", {}).get(entry_data.get(CONF_GRID_PRODUCT) or ""),
+        )
+        return [product for product in chosen if product and product.get("dynamic")]
+
+    async def _async_read_dynamic(self, data: dict) -> None:
+        """Read the quarter-hour prices of the entry's dynamic products
+        and hand them to the products. A read that fails keeps what is
+        known: the prices of the hours ahead were published before. It is
+        logged once, and once more when the prices are back."""
+        now = dt_util.now()
+        session = async_get_clientsession(self.hass)
+        for product in self._dynamic_products(data):
+            key = (product["dynamic_url"], product["dynamic_component"])
+            problem: str | None = None
+            fresh: list[dict] = []
+            try:
+                fresh = await async_fetch_slots(session, key[0], key[1], now, OPERATOR_REQUEST_HEADERS)
+            except Exception as err:  # noqa: BLE001 - any failure means "keep the prices already known"
+                problem = f"{type(err).__name__}: {err}"
+            else:
+                if not fresh:
+                    problem = f"the answer holds no {key[1]} price per kWh"
+            self._dynamic_store[key] = merge_slots(self._dynamic_store.get(key, []), fresh, now)
+            if problem is not None:
+                if key not in self._dynamic_failed:
+                    self._dynamic_failed.add(key)
+                    _LOGGER.warning("%s: dynamic prices could not be read from %s (%s)", self.config_entry.title, key[0], problem)
+            elif key in self._dynamic_failed:
+                self._dynamic_failed.discard(key)
+                _LOGGER.info("%s: dynamic prices are being read again from %s", self.config_entry.title, key[0])
+            product["slots"] = self._dynamic_store[key]
+            product["dynamic_active"] = True
+
+    @callback
+    def _async_arm_dynamic_timer(self, data: dict) -> None:
+        """Plan the next read of the dynamic prices; no timer for an entry
+        without a dynamic product. A few seconds chosen at random keep the
+        installations from asking the operator all at the same moment."""
+        self._async_cancel_dynamic_timer()
+        products = self._dynamic_products(data)
+        if not products:
+            return
+        now = dt_util.now()
+        delay = min(next_read_delay(product.get("slots") or [], now) for product in products)
+        when = now + delay + timedelta(seconds=random.uniform(5, 120))
+        self._unsub_dynamic_timer = async_track_point_in_time(self.hass, self._async_dynamic_due, when)
+
+    @callback
+    def _async_dynamic_due(self, _now: datetime) -> None:
+        self._unsub_dynamic_timer = None
+        self.config_entry.async_create_background_task(
+            self.hass, self._async_dynamic_refresh(), name=f"{DOMAIN} dynamic prices"
+        )
+
+    async def _async_dynamic_refresh(self) -> None:
+        """Between two reads of the tariff file: fetch the dynamic prices
+        again and push them to the entities."""
+        data = self.data
+        await self._async_read_dynamic(data)
+        self.async_update_listeners()
+        self._async_arm_switch_timer(data)
+        self._async_arm_dynamic_timer(data)
+
+    @callback
+    def _async_cancel_dynamic_timer(self) -> None:
+        if self._unsub_dynamic_timer is not None:
+            self._unsub_dynamic_timer()
+            self._unsub_dynamic_timer = None
+
+    @callback
+    def async_cancel_switch_timer(self) -> None:
+        """Registered with entry.async_on_unload so no timer outlives the entry."""
+        super().async_cancel_switch_timer()
+        self._async_cancel_dynamic_timer()
 
     def _data_expired(self, data: dict) -> bool:
         period_end = data.get("tariff_period_end")
@@ -503,13 +625,15 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             self._async_check_selection(data)
             self._async_check_municipal_levy(data)
             self._async_notify_next_period(data)
-            return data
         # ValueError covers time windows whose from/to are not HH:MM strings
         # (int() in _parse_hhmm raises it).
         except (KeyError, AttributeError, TypeError, IndexError, ValueError) as err:
             raise UpdateFailed(
                 f"Operator tariff data is malformed ({type(err).__name__}: {err})"
             ) from err
+        await self._async_read_dynamic(data)
+        self._async_arm_dynamic_timer(data)
+        return data
 
     @callback
     def _async_check_selection(self, data: dict) -> None:
@@ -594,6 +718,9 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         old_e, old_g = data["energy"].get(energy_name), data["grid"].get(grid_name)
         new_e, new_g = upcoming["energy"].get(energy_name), upcoming["grid"].get(grid_name)
         if not (old_e and old_g and new_e and new_g):
+            return
+        if any(product.get("dynamic") for product in (old_e, old_g, new_e, new_g)):
+            # A price by the quarter-hour has no high and low rate to compare.
             return
 
         def level(product: dict, key: str) -> float:
@@ -748,11 +875,17 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             if ttype in ("electricity", "grid"):
                 raw_windows = t.get("prices", {}).get("energy") or []
                 if not raw_windows or not any(w.get("price") for w in raw_windows):
-                    # No time windows, or every window priced at zero: a
-                    # dynamic (market-price) product such as BKW "Sonne
-                    # Scheint" or CKW "dynamic", or an operator that left
-                    # the prices out. Nothing here can price it, so it is
-                    # not offered or shown.
+                    if is_priced(t):
+                        # A dynamic product: no windows, its prices are
+                        # published by the quarter-hour at the address the
+                        # record names (see dynamic_prices.py). They are
+                        # read only for the product an entry is set to.
+                        (energy_tariffs if ttype == "electricity" else grid_tariffs)[name] = cls._parse_dynamic_tariff(t)
+                        continue
+                    # No time windows, or every window priced at zero, and
+                    # no address to read prices from: an operator that
+                    # left the prices out. Nothing here can price it, so
+                    # it is not offered or shown.
                     _LOGGER.debug("Skipping %s product %r: no price windows", ttype, name)
                     continue
                 parsed_product = cls._parse_time_tariff(t)
@@ -829,6 +962,20 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             "municipalities": municipalities,
             "product_levy": product_levy,
             "cantonal": cantonal,
+        }
+
+    @classmethod
+    def _parse_dynamic_tariff(cls, t: dict) -> dict:
+        """A dynamic product: everything a product has but the windows,
+        plus where its prices are read and which component of the answer
+        is its own. `slots` is filled by the coordinator of an entry that
+        is set to the product."""
+        return {
+            **cls._parse_time_tariff({**t, "prices": {**(t.get("prices") or {}), "energy": []}}),
+            "dynamic": True,
+            "dynamic_url": dynamic_url(t),
+            "dynamic_component": COMPONENTS[t["tariffType"]],
+            "slots": [],
         }
 
     @staticmethod

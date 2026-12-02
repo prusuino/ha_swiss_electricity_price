@@ -24,6 +24,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
 from homeassistant.helpers import entity_registry as er
 from homeassistant.core import callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
@@ -65,14 +66,16 @@ from .const import (
     DEFAULT_VAT_EXEMPT_LEVIES_RP,
     DEFAULT_VAT_PERCENT,
     DOMAIN,
+    OPERATOR_REQUEST_HEADERS,
 )
-from .coordinator import WEEKDAY_ABBR, ElcomTariffCoordinator, async_fetch_raw_tariffs
+from .coordinator import WEEKDAY_ABBR, ElcomTariffCoordinator, async_fetch_raw_tariffs, is_priced
 from .directory import (
     async_fetch_operator_directory,
     async_fetch_operator_url,
     async_resolve_tariff_url,
     async_verify_direct_links,
 )
+from .dynamic_prices import COMPONENTS, async_fetch_slots, dynamic_url, is_dynamic
 from .localization import t
 from .municipal_levy import choice_records, is_levy_product, needs_choice, offers_choice, record_labels
 from .tariff_period import select_current_tariffs
@@ -126,10 +129,24 @@ def _list_products(raw: dict, tariff_type: str) -> list[str]:
     for tariff in current:
         if tariff.get("tariffType") != tariff_type or (levy_as_product and is_levy_product(tariff)):
             continue
+        if not is_priced(tariff):
+            # Neither price windows nor an address of dynamic prices: the
+            # coordinator leaves the product out, so it is not offered.
+            continue
         name = tariff.get("tariffName", "")
         if name and name not in names:
             names.append(name)
     return names
+
+
+def _dynamic_record(raw: dict, tariff_type: str, name: str) -> dict | None:
+    """The record of a chosen product when it is a dynamic one — the last
+    of that name, the one the coordinator keeps."""
+    found = None
+    for tariff in _current_tariffs(raw):
+        if tariff.get("tariffType") == tariff_type and tariff.get("tariffName", "") == name:
+            found = tariff
+    return found if found is not None and is_dynamic(found) and is_priced(found) else None
 
 
 def _list_municipalities(raw: dict) -> list[str]:
@@ -387,13 +404,44 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"count": str(len(self._matches))},
         )
 
+    async def _async_dynamic_prices_missing(self, energy_product: str, grid_product: str) -> str | None:
+        """The name of a chosen dynamic product whose prices cannot be read
+        right now, or None. Asked before the entry is created, so that a
+        product the operator lists but does not publish prices for does
+        not end in an entry without a price."""
+        assert self._raw is not None
+        session = async_get_clientsession(self.hass)
+        for tariff_type, name in (("electricity", energy_product), ("grid", grid_product)):
+            record = _dynamic_record(self._raw, tariff_type, name)
+            if record is None:
+                continue
+            try:
+                slots = await async_fetch_slots(
+                    session, dynamic_url(record), COMPONENTS[tariff_type], dt_util.now(), OPERATOR_REQUEST_HEADERS
+                )
+            except Exception as err:  # noqa: BLE001 - any failure is reported the same way
+                _LOGGER.debug("Dynamic prices of %s not readable: %s", name, err)
+                slots = []
+            if not slots:
+                return name
+        return None
+
     async def async_step_location(self, user_input: dict[str, Any] | None = None):
         assert self._selected is not None and self._raw is not None
         municipalities = _list_municipalities(self._raw)
         energy_products = _list_products(self._raw, "electricity")
         grid_products = _list_products(self._raw, "grid")
+        errors: dict[str, str] = {}
+        placeholders = {"operator": self._selected["name"]}
 
         if user_input is not None:
+            missing = await self._async_dynamic_prices_missing(
+                user_input[CONF_ENERGY_PRODUCT], user_input[CONF_GRID_PRODUCT]
+            )
+            if missing is not None:
+                errors["base"] = "dynamic_prices_unavailable"
+                placeholders["product"] = missing
+        if user_input is not None and not errors:
             grid_includes_levies = bool(user_input.get(CONF_GRID_INCLUDES_LEVIES, True))
             # Empty when the operator's file has no municipality section:
             # no municipal levy is added to the combined price then.
@@ -437,16 +485,24 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
                 return await self.async_step_municipal()
             return await self._async_after_municipal()
 
+        chosen = user_input or {}
         fields: dict[Any, Any] = {}
         if municipalities:
-            fields[vol.Required(CONF_MUNICIPALITY, default=municipalities[0])] = vol.In(municipalities)
-        fields[vol.Required(CONF_ENERGY_PRODUCT, default=energy_products[0])] = vol.In(energy_products)
-        fields[vol.Required(CONF_GRID_PRODUCT, default=grid_products[0])] = vol.In(grid_products)
-        fields[vol.Required(CONF_GRID_INCLUDES_LEVIES, default=True)] = bool
+            fields[
+                vol.Required(CONF_MUNICIPALITY, default=chosen.get(CONF_MUNICIPALITY, municipalities[0]))
+            ] = vol.In(municipalities)
+        fields[
+            vol.Required(CONF_ENERGY_PRODUCT, default=chosen.get(CONF_ENERGY_PRODUCT, energy_products[0]))
+        ] = vol.In(energy_products)
+        fields[
+            vol.Required(CONF_GRID_PRODUCT, default=chosen.get(CONF_GRID_PRODUCT, grid_products[0]))
+        ] = vol.In(grid_products)
+        fields[vol.Required(CONF_GRID_INCLUDES_LEVIES, default=chosen.get(CONF_GRID_INCLUDES_LEVIES, True))] = bool
         return self.async_show_form(
             step_id="location",
             data_schema=vol.Schema(fields),
-            description_placeholders={"operator": self._selected["name"]},
+            errors=errors,
+            description_placeholders=placeholders,
         )
 
     def _create_location_entry(self):

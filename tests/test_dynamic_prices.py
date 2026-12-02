@@ -1,0 +1,249 @@
+"""Dynamic tariffs, the pure part: recognising a dynamic product in the
+tariff file, the period that is asked for, reading the operator's answer
+and finding the price of a moment in it."""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from custom_components.elcom_tariffs.coordinator import ElcomTariffCoordinator, current_rate, is_priced, next_switch_time
+from custom_components.elcom_tariffs.dynamic_prices import (
+    QUARTER,
+    async_fetch_slots,
+    covered_until,
+    dynamic_url,
+    is_dynamic,
+    merge_slots,
+    next_read_delay,
+    parse_slots,
+    request_url,
+    request_window,
+    slot_at,
+)
+
+ZURICH = ZoneInfo("Europe/Zurich")
+API = "https://example.invalid/api/v1/tariffs"
+
+DYNAMIC_GRID = {
+    "tariffType": "grid", "tariffName": "Netz dynamisch", "tariffForm": "dynamic", "customerType": "H4", "customerVoltageLevel": 7,
+    "startDate": "2026-01-01", "endDate": "2026-12-31",
+    "prices": {
+        "base": {"price": 3.0, "priceUnit": "CHF/M"},
+        "refundStorage": {"price": 0.04, "priceUnit": "CHF/kWh"},
+        "dynamic": {"url": API + "?tariff_name=grid_dynamic"},
+    },
+}
+DYNAMIC_ENERGY = {
+    "tariffType": "electricity", "tariffName": "Energie dynamisch", "tariffForm": "Dynamic", "customerType": "H4",
+    "startDate": "2026-01-01", "endDate": "2026-12-31",
+    "prices": {"base": {"price": 0}, "dynamic": {"url": API + "?tariff_name=electricity_dynamic"}},
+}
+
+
+def at(text: str) -> datetime:
+    return datetime.fromisoformat(text).replace(tzinfo=ZURICH)
+
+
+def published(day: str, quarters: int = 96, **components) -> dict:
+    """An operator's answer for `day`: one period per quarter of an hour;
+    each component is a function of the quarter's number giving CHF/kWh."""
+    start = at(f"{day} 00:00:00")
+    prices = []
+    for index in range(quarters):
+        begin = (start.astimezone(timezone.utc) + QUARTER * index).astimezone(ZURICH)
+        item = {"start_timestamp": begin.isoformat(), "end_timestamp": (begin + QUARTER).isoformat()}
+        for name, value in components.items():
+            item[name] = [{"unit": "CHF_m", "value": 3.0}, {"unit": "CHF_kWh", "value": round(value(index), 6)}]
+        prices.append(item)
+    return {"publication_timestamp": f"{day}T00:00:00+01:00", "prices": prices}
+
+
+def rising(index: int) -> float:
+    """5.0 Rp in the first quarter of the day, 0.1 Rp more in each following one."""
+    return 0.05 + 0.001 * index
+
+
+def test_a_dynamic_product_is_recognised_by_its_form_and_its_address():
+    assert is_dynamic(DYNAMIC_GRID) and is_dynamic(DYNAMIC_ENERGY)  # the spelling of the form does not matter
+    assert not is_dynamic({"tariffForm": "multilevel"})
+    assert not is_dynamic({})
+    assert dynamic_url(DYNAMIC_GRID) == API + "?tariff_name=grid_dynamic"
+    # an address without a scheme, as one operator publishes it
+    assert dynamic_url({"prices": {"dynamic": {"url": " example.invalid/api/preise "}}}) == "https://example.invalid/api/preise"
+    # the address next to the prices, where the dynamic part names none
+    assert dynamic_url({"url": API, "prices": {"dynamic": {}}}) == API
+    assert dynamic_url({"url": API, "prices": None}) == API
+    for unusable in ({}, {"prices": {"dynamic": {"url": ""}}}, {"prices": {"dynamic": {"url": 5}}},
+                     {"prices": {"dynamic": {"url": "ftp://example.invalid/x"}}}, {"prices": {"dynamic": {"url": "https://"}}}):
+        assert dynamic_url(unusable) is None
+
+
+def test_a_product_counts_as_priced_with_windows_or_with_an_address():
+    assert is_priced({"prices": {"energy": [{"from": "00:00", "to": "00:00", "price": 0.1}]}})
+    assert is_priced(DYNAMIC_GRID)
+    assert not is_priced({"prices": {"energy": [{"from": "00:00", "to": "00:00", "price": 0}]}})
+    assert not is_priced({"tariffForm": "dynamic", "prices": {}})  # dynamic, but nowhere to read the prices
+    assert not is_priced({"tariffForm": "constant", "url": API, "prices": {}})  # an address alone makes no dynamic product
+    assert not is_priced({})
+
+
+def test_the_parser_keeps_a_dynamic_product_without_windows():
+    parsed = ElcomTariffCoordinator._parse_tariff_records([DYNAMIC_GRID, DYNAMIC_ENERGY])
+    grid = parsed["grid"]["Netz dynamisch"]
+    assert grid["dynamic"] is True
+    assert grid["dynamic_url"] == API + "?tariff_name=grid_dynamic"
+    assert grid["dynamic_component"] == "grid"
+    assert grid["windows"] == [] and grid["schedule"] == [] and grid["slots"] == []
+    assert grid["high_rp_kwh"] is None and grid["low_rp_kwh"] is None
+    assert grid["base_price_chf_month"] == 3.0 and grid["voltage_level"] == 7
+    assert parsed["energy"]["Energie dynamisch"]["dynamic_component"] == "electricity"
+
+
+def test_the_period_asked_for_never_reaches_further_than_operators_accept():
+    # in the afternoon: today and all of tomorrow
+    assert request_window(at("2026-12-02 14:20:00")) == (at("2026-12-02 00:00:00"), at("2026-12-04 00:00:00"))
+    # shortly after midnight the end of tomorrow is more than 36 hours away
+    assert request_window(at("2026-12-02 00:40:00")) == (at("2026-12-02 00:00:00"), at("2026-12-03 11:00:00"))
+    assert request_window(at("2026-12-02 13:00:00")) == (at("2026-12-02 00:00:00"), at("2026-12-04 00:00:00"))
+
+
+def test_the_period_is_added_to_the_address_and_the_operators_query_is_kept():
+    url = request_url(API + "?tariff_name=grid_dynamic&start_timestamp=old", at("2026-12-02 14:20:00"))
+    assert url == (
+        API + "?tariff_name=grid_dynamic"
+        "&start_timestamp=2026-12-02T00%3A00%3A00%2B01%3A00&end_timestamp=2026-12-04T00%3A00%3A00%2B01%3A00"
+    )
+    assert request_url(API, at("2026-12-02 14:20:00")).startswith(API + "?start_timestamp=2026-12-02T00")
+
+
+def test_the_answer_is_read_by_component():
+    payload = published("2026-12-02", grid=rising, electricity=lambda index: 0.12)
+    grid = parse_slots(payload, "grid")
+    assert len(grid) == 96
+    assert grid[0] == {"start": at("2026-12-02 00:00:00"), "end": at("2026-12-02 00:15:00"), "rp_kwh": 5.0}
+    assert grid[40]["rp_kwh"] == 9.0  # the per-month figure of the same component is not a price per kWh
+    assert {slot["rp_kwh"] for slot in parse_slots(payload, "electricity")} == {12.0}
+    assert parse_slots(payload, "feed_in") == []
+
+
+def test_what_cannot_be_read_is_left_out_of_the_answer():
+    good = {"start_timestamp": "2026-12-02T10:00:00Z", "end_timestamp": "2026-12-02T10:15:00Z", "grid": [{"unit": "CHF/kWh", "value": "-0.0242"}]}
+    payload = {"prices": [
+        "not a period",
+        {"start_timestamp": "2026-12-02T09:00:00", "end_timestamp": "2026-12-02T09:15:00", "grid": [{"unit": "CHF_kWh", "value": 0.1}]},  # no time zone
+        {"start_timestamp": "garbage", "end_timestamp": "2026-12-02T09:15:00+01:00", "grid": [{"unit": "CHF_kWh", "value": 0.1}]},
+        {"start_timestamp": 5, "end_timestamp": "2026-12-02T09:15:00+01:00", "grid": [{"unit": "CHF_kWh", "value": 0.1}]},
+        {"start_timestamp": "2026-12-02T09:15:00+01:00", "end_timestamp": "2026-12-02T09:00:00+01:00", "grid": [{"unit": "CHF_kWh", "value": 0.1}]},  # ends before it starts
+        {"start_timestamp": "2026-12-02T09:30:00+01:00", "end_timestamp": "2026-12-02T09:45:00+01:00", "grid": [{"unit": "CHF_m", "value": 3}]},
+        {"start_timestamp": "2026-12-02T09:45:00+01:00", "end_timestamp": "2026-12-02T10:00:00+01:00", "grid": [{"unit": "CHF_kWh", "value": "viel"}]},
+        {"start_timestamp": "2026-12-02T10:30:00+01:00", "end_timestamp": "2026-12-02T10:45:00+01:00", "grid": [{"unit": "CHF_kWh"}]},
+        {"start_timestamp": "2026-12-02T10:45:00+01:00", "end_timestamp": "2026-12-02T11:00:00+01:00", "grid": [{"unit": "CHF_kWh", "value": float("inf")}]},
+        {"start_timestamp": "2026-12-02T11:00:00+01:00", "end_timestamp": "2026-12-02T11:15:00+01:00", "grid": ["x", {"unit": None, "value": 1}]},
+        {"start_timestamp": "2026-12-02T11:15:00+01:00", "end_timestamp": "2026-12-02T11:30:00+01:00", "grid": "0.1"},
+        good,
+        {**good, "grid": [{"unit": "chf_kwh", "value": 0.03}]},  # the same period again: the later one counts
+    ]}
+    slots = parse_slots(payload, "grid")
+    assert slots == [{"start": datetime(2026, 12, 2, 10, 0, tzinfo=timezone.utc), "end": datetime(2026, 12, 2, 10, 15, tzinfo=timezone.utc), "rp_kwh": 3.0}]
+    # a negative price is a price
+    assert parse_slots({"prices": [good]}, "grid")[0]["rp_kwh"] == -2.42
+    for nothing in (None, [], {}, {"prices": "none"}):
+        assert parse_slots(nothing, "grid") == []
+
+
+def test_the_price_of_a_moment():
+    slots = parse_slots(published("2026-12-02", grid=rising), "grid")
+    assert slot_at(slots, at("2026-12-02 10:07:00"))["rp_kwh"] == 9.0
+    assert slot_at(slots, at("2026-12-02 10:15:00"))["rp_kwh"] == 9.1  # a period ends where the next begins
+    assert slot_at(slots, at("2026-12-01 23:59:00")) is None
+    assert slot_at(slots, at("2026-12-03 00:00:00")) is None
+    assert slot_at([], at("2026-12-02 10:00:00")) is None
+    # a gap in the answer is not bridged
+    assert slot_at(slots[:40] + slots[44:], at("2026-12-02 10:20:00")) is None
+
+
+def test_periods_of_an_earlier_read_stay_until_they_have_ended():
+    today = parse_slots(published("2026-12-02", grid=rising), "grid")
+    tomorrow = parse_slots(published("2026-12-03", grid=lambda index: 0.2), "grid")
+    now = at("2026-12-02 23:40:00")
+    merged = merge_slots(today, tomorrow, now)
+    # the operator's answer has switched to tomorrow: the quarter that is running is kept, what is over is dropped
+    assert merged[0]["start"] == at("2026-12-02 23:30:00")
+    assert len(merged) == 2 + 96
+    assert slot_at(merged, now)["rp_kwh"] == 14.4
+    # a newer price for the same period replaces the old one
+    corrected = merge_slots(today, parse_slots(published("2026-12-02", grid=lambda index: 0.01), "grid"), now)
+    assert slot_at(corrected, now)["rp_kwh"] == 1.0
+    # a read that brought nothing still tidies up
+    assert len(merge_slots(today, [], now)) == 2
+
+
+def test_the_next_read_depends_on_how_far_the_prices_reach():
+    today = parse_slots(published("2026-12-02", grid=rising), "grid")
+    tomorrow = parse_slots(published("2026-12-03", grid=rising), "grid")
+    now = at("2026-12-02 15:05:00")
+    assert covered_until(today, now) == at("2026-12-03 00:00:00")
+    assert covered_until(today + tomorrow, now) == at("2026-12-04 00:00:00")
+    assert covered_until(today[:64] + today[68:], now) == at("2026-12-02 16:00:00")  # up to the gap
+    assert covered_until([], now) is None
+    assert next_read_delay([], now) == timedelta(minutes=10)  # no price for now: soon again
+    assert next_read_delay(tomorrow, now) == timedelta(minutes=10)
+    assert next_read_delay(today, now) == timedelta(hours=1)  # tomorrow is not published yet
+    assert next_read_delay(today + tomorrow, now) == timedelta(hours=6)
+
+
+def test_a_dynamic_product_has_the_rate_of_the_quarter_and_none_without_prices():
+    product = ElcomTariffCoordinator._parse_tariff_records([DYNAMIC_GRID])["grid"]["Netz dynamisch"]
+    now = at("2026-12-02 10:07:00")
+    assert current_rate(product, now) == (None, None)
+    product["slots"] = parse_slots(published("2026-12-02", grid=rising), "grid")
+    assert current_rate(product, now) == (9.0, "dynamic")
+    assert current_rate(product, at("2026-12-03 10:07:00")) == (None, None)
+    # only a product an entry is set to makes the clock tick by the quarter
+    assert next_switch_time([product], now) == at("2026-12-03 00:00:00")
+    product["dynamic_active"] = True
+    assert next_switch_time([product], now) == at("2026-12-02 10:15:00")
+    assert next_switch_time([product], at("2026-12-02 23:50:00")) == at("2026-12-03 00:00:00")
+
+
+class _Response:
+    def __init__(self, payload, status: int = 200) -> None:
+        self._payload, self.status = payload, status
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    def raise_for_status(self) -> None:
+        if self.status >= 400:
+            raise RuntimeError(f"HTTP {self.status}")
+
+    async def json(self, content_type=None):
+        return self._payload
+
+
+class _Session:
+    def __init__(self, response: _Response) -> None:
+        self.response, self.requests = response, []
+
+    def get(self, url, **kwargs):
+        self.requests.append((url, kwargs))
+        return self.response
+
+
+async def test_the_prices_are_fetched_with_the_period_and_the_given_headers():
+    session = _Session(_Response(published("2026-12-02", grid=rising)))
+    slots = await async_fetch_slots(session, API + "?tariff_name=grid_dynamic", "grid", at("2026-12-02 14:20:00"), {"User-Agent": "x"})
+    assert len(slots) == 96
+    url, kwargs = session.requests[0]
+    assert url.startswith(API + "?tariff_name=grid_dynamic&start_timestamp=2026-12-02T00")
+    assert kwargs["headers"] == {"User-Agent": "x"}
+
+
+async def test_a_refused_request_raises():
+    with pytest.raises(RuntimeError, match="HTTP 400"):
+        await async_fetch_slots(_Session(_Response({"detail": "too far ahead"}, 400)), API, "grid", at("2026-12-02 00:40:00"))

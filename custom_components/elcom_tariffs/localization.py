@@ -67,6 +67,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "fr": "Tarif unique",
         "it": "Tariffa unica",
     },
+    "tariff_level_dynamic": {
+        "de": "Dynamischer Tarif",
+        "en": "Dynamic tariff",
+        "fr": "Tarif dynamique",
+        "it": "Tariffa dinamica",
+    },
     "next_period_notification_title": {
         "de": "Neue Stromtarife ab {date}",
         "en": "New electricity tariffs from {date}",
@@ -188,6 +194,7 @@ TARIFF_LEVEL_KEY_MAP: dict[str, str] = {
     "low": "tariff_level_low",
     "medium": "tariff_level_medium",
     "flat": "tariff_level_flat",
+    "dynamic": "tariff_level_dynamic",
 }
 
 
@@ -204,7 +211,7 @@ def t(key: str, hass: HomeAssistant, **kwargs) -> str:
 
 
 def tariff_level_text(level: str | None, hass: HomeAssistant) -> str | None:
-    """Translate a canonical tariff-level key ("high"/"low"/"medium"/"flat") for display."""
+    """Translate a canonical tariff-level key ("high"/"low"/"medium"/"flat"/"dynamic") for display."""
     if not level:
         return None
     key = TARIFF_LEVEL_KEY_MAP.get(level)

@@ -13,6 +13,11 @@ Everything here is evaluated when an entity writes its state — at every
 window boundary and at midnight — never on a timer of its own, and the
 functions take the price as a callable so the automatic and the manual
 entry share them.
+
+An entry on a dynamic product (see dynamic_prices.py) is the exception to
+"known in advance": its prices are published a day ahead, by the quarter
+of an hour. Its curve has one entry per quarter of an hour and ends where
+the published prices end.
 """
 from __future__ import annotations
 
@@ -24,6 +29,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import CONF_ENERGY_PRODUCT, CONF_GRID_PRODUCT, CONF_MANUAL_HIGH_RP, CONF_MUNICIPALITY
 from .coordinator import current_rate, next_switch_time
+from .dynamic_prices import QUARTER
 from .levies import Levies, entry_levies
 from .localization import tariff_level_text
 from .municipal_levy import levy_of_entry
@@ -45,9 +51,33 @@ def combined_price_at(energy: dict, grid: dict, municipality_rp: float, levies: 
     def price_at(when: datetime) -> tuple[float | None, str | None]:
         energy_rp, level = current_rate(energy, when)
         grid_rp = current_rate(grid, when)[0]
-        return levies.total_chf(energy_rp or 0, grid_rp or 0, municipality_rp or 0, when=when), level
+        if energy_rp is None or grid_rp is None:
+            # A dynamic product without a published price for that moment:
+            # no price, rather than one that lacks a part.
+            return None, level
+        return levies.total_chf(energy_rp, grid_rp, municipality_rp or 0, when=when), level
 
     return price_at
+
+
+def is_dynamic_price(products: list[dict]) -> bool:
+    """True when one of the products behind a price is a dynamic one."""
+    return any(product.get("dynamic") for product in products)
+
+
+def hour_mean(price_at: PriceAt) -> PriceAt:
+    """The price of a clock hour as the mean of its four quarters, for the
+    hourly curve of the actions; None when a quarter has no price yet."""
+
+    def mean_at(when: datetime) -> tuple[float | None, str | None]:
+        start = when.replace(minute=0, second=0, microsecond=0)
+        quarters = [price_at(start + QUARTER * index) for index in range(4)]
+        values = [value for value, _level in quarters]
+        if any(value is None for value in values):
+            return None, quarters[0][1]
+        return round(sum(values) / 4, 5), quarters[0][1]
+
+    return mean_at
 
 
 def manual_price_at(data: dict, levies: Levies) -> PriceAt:
@@ -135,19 +165,24 @@ def segment_containing(level_at: Callable[[datetime], str | None], products: lis
     return None
 
 
-def hourly_slots(price_at: PriceAt, start: datetime, end: datetime) -> list[dict]:
-    """One entry per clock hour from `start` (inclusive) to `end`
-    (exclusive), each holding the price in force at the start of that
-    hour. Stepping in UTC keeps the slots right across a DST change (23 or
-    25 entries on those days) while the printed times stay local."""
+def hourly_slots(
+    price_at: PriceAt, start: datetime, end: datetime, step: timedelta = timedelta(hours=1), known_only: bool = False
+) -> list[dict]:
+    """One entry per clock hour (or per `step`) from `start` (inclusive)
+    to `end` (exclusive), each holding the price in force at the start of
+    that stretch. Stepping in UTC keeps the slots right across a DST
+    change (23 or 25 entries on those days) while the printed times stay
+    local. With `known_only`, stretches without a price are left out — a
+    dynamic price is not known beyond what the operator has published."""
     tz = start.tzinfo
     slots: list[dict] = []
     t = start.astimezone(timezone.utc)
     end_utc = end.astimezone(timezone.utc)
     while t < end_utc:
-        nxt = min(t + timedelta(hours=1), end_utc)
+        nxt = min(t + step, end_utc)
         value, _level = price_at(t.astimezone(tz))
-        slots.append({"start": t.astimezone(tz).isoformat(), "end": nxt.astimezone(tz).isoformat(), "value": value})
+        if value is not None or not known_only:
+            slots.append({"start": t.astimezone(tz).isoformat(), "end": nxt.astimezone(tz).isoformat(), "value": value})
         t = nxt
     return slots
 
@@ -176,8 +211,11 @@ def schedule_attributes(price_at: PriceAt, products: list[dict], now: datetime) 
     today = dt_util.start_of_local_day(now)
     tomorrow = dt_util.start_of_local_day(now + timedelta(days=1))
     day_after = dt_util.start_of_local_day(now + timedelta(days=2))
-    raw_today = hourly_slots(price_at, today, tomorrow)
-    raw_tomorrow = hourly_slots(price_at, tomorrow, day_after)
+    # A dynamic price: by the quarter-hour, and only as far as published.
+    dynamic = is_dynamic_price(products)
+    step = QUARTER if dynamic else timedelta(hours=1)
+    raw_today = hourly_slots(price_at, today, tomorrow, step, known_only=dynamic)
+    raw_tomorrow = hourly_slots(price_at, tomorrow, day_after, step, known_only=dynamic)
     values = [s["value"] for s in raw_today if s["value"] is not None]
     change = next_change(price_at, products, now)
     next_value, next_level = price_at(change) if change else (None, None)
@@ -196,7 +234,11 @@ def schedule_attributes(price_at: PriceAt, products: list[dict], now: datetime) 
 
 def level_change_attributes(level_at: Callable[[datetime], str | None], products: list[dict], now: datetime) -> dict:
     """`next_change` / `next_level_key` for the tariff-level entities: the
-    next moment the level itself changes (the caller translates the key)."""
+    next moment the level itself changes (the caller translates the key).
+    A dynamic product has one level only; the end of its published prices
+    is not a change of level."""
+    if is_dynamic_price(products):
+        return {"next_change": None, "next_level_key": None}
     change = next_change(level_at, products, now)
     return {
         "next_change": change.isoformat() if change else None,

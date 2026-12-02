@@ -141,7 +141,13 @@ async def async_setup_entry(
         new: list[SensorEntity] = []
         for category in ("energy", "grid"):
             slugs.claim(category, list(data.get(category, {})))
+            selected = entry.data.get(CONF_ENERGY_PRODUCT if category == "energy" else CONF_GRID_PRODUCT)
             for name, d in data.get(category, {}).items():
+                if d.get("dynamic") and name != selected:
+                    # A dynamic product's prices are read only for the entry
+                    # that is set to it; elsewhere it would be an entity
+                    # without a value.
+                    continue
                 slug = slugs.get(category, name)
                 if (category, name) not in known:
                     known.add((category, name))
@@ -220,7 +226,7 @@ class ElcomTariffSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity)
         if not d:
             return {}
         _, level = current_rate(d, dt_util.now())
-        return {
+        attributes = {
             "current_level": tariff_level_text(level, self._hass_ref),
             "base_price_chf_month": d.get("base_price_chf_month"),
             "customer_type": d.get("customer_type"),
@@ -228,6 +234,11 @@ class ElcomTariffSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity)
             "valid_to": d.get("valid_to"),
             "schedule": d.get("schedule"),
         }
+        if d.get("dynamic"):
+            slots = d.get("slots") or []
+            attributes["dynamic"] = True
+            attributes["prices_until"] = slots[-1]["end"].isoformat() if slots else None
+        return attributes
 
 
 class ElcomTariffLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity):
@@ -742,6 +753,10 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
     _attr_state_class = SensorStateClass.MEASUREMENT
+    # The price curve is for charts and automations reading the entity as
+    # it is now; written to the database with every state it would only
+    # grow it (a dynamic price changes 96 times a day).
+    _unrecorded_attributes = frozenset({"raw_today", "raw_tomorrow"})
 
     def __init__(
         self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str
@@ -771,12 +786,11 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         if not c:
             return None
         now = dt_util.now()
-        return self._levies().total_chf(
-            current_rate(c["energy"], now)[0] or 0,
-            current_rate(c["grid"], now)[0] or 0,
-            c["municipality"]["rp_kwh"] or 0,
-            when=now,
-        )
+        energy_rp, grid_rp = current_rate(c["energy"], now)[0], current_rate(c["grid"], now)[0]
+        if energy_rp is None or grid_rp is None:
+            # A dynamic product without a published price for this moment.
+            return None
+        return self._levies().total_chf(energy_rp, grid_rp, c["municipality"]["rp_kwh"] or 0, when=now)
 
     @property
     def extra_state_attributes(self):
@@ -786,8 +800,20 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         now = dt_util.now()
         levies = self._levies()
         energy_rp_now, energy_level = current_rate(c["energy"], now)
+        grid_rp_now = current_rate(c["grid"], now)[0]
         municipality_rp = c["municipality"]["rp_kwh"] or 0
-        breakdown = levies.breakdown(energy_rp_now or 0, current_rate(c["grid"], now)[0] or 0, municipality_rp, when=now)
+        if energy_rp_now is None or grid_rp_now is None:
+            # No price for this moment: nothing to break down, but the
+            # curve of what is published stays.
+            return localized(
+                schedule_attributes(
+                    combined_price_at(c["energy"], c["grid"], municipality_rp, levies),
+                    [c["energy"], c["grid"]],
+                    now,
+                ),
+                self._hass_ref,
+            )
+        breakdown = levies.breakdown(energy_rp_now, grid_rp_now, municipality_rp, when=now)
         return {
             **_calculation_attributes(
                 self._hass_ref,
@@ -912,6 +938,10 @@ class ElcomNextPeriodPriceSensor(CoordinatorEntity[ElcomTariffCoordinator], Sens
         energy = upcoming.get("energy", {}).get(self._entry.data.get(CONF_ENERGY_PRODUCT))
         grid = upcoming.get("grid", {}).get(self._entry.data.get(CONF_GRID_PRODUCT))
         if not energy or not grid:
+            return None
+        if energy.get("dynamic") or grid.get("dynamic"):
+            # Next year's dynamic prices are published a day ahead like
+            # this year's: there is nothing to preview.
             return None
         municipality = self._entry.data.get(CONF_MUNICIPALITY, "")
         levy = levy_of_entry(upcoming, municipality, data)

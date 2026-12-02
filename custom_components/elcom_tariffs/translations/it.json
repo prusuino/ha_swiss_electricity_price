@@ -58,7 +58,8 @@
       "no_matches": "Nessun operatore corrisponde a questa ricerca. Modifica il testo di ricerca sopra e invia di nuovo.",
       "manual_url_needs_operator": "È stata inserita un'URL manuale ma non è stato selezionato alcun operatore. Seleziona anche l'operatore a cui appartiene questa URL.",
       "invalid_time": "Inserisci gli orari nel formato HH:MM (ad es. 06:00).",
-      "choose_levy": "Seleziona almeno una tassa comunale."
+      "choose_levy": "Seleziona almeno una tassa comunale.",
+      "dynamic_prices_unavailable": "{operator} pubblica «{product}» come tariffa dinamica, ma non è stato possibile leggerne i prezzi in questo momento. Riprova più tardi o scegli un altro prodotto."
     }
   },
   "options": {

@@ -23,7 +23,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .localization import tariff_level_text
-from .price_schedule import entry_price_at, hourly_slots, next_change
+from .price_schedule import entry_price_at, hour_mean, hourly_slots, is_dynamic_price, next_change
 
 SERVICE_GET_PRICE = "get_price"
 SERVICE_GET_PRICE_SCHEDULE = "get_price_schedule"
@@ -108,7 +108,11 @@ async def _get_price(call: ServiceCall) -> ServiceResponse:
 
 async def _get_price_schedule(call: ServiceCall) -> ServiceResponse:
     hass = call.hass
-    entry, price_at, _products = _price_function(hass, call.data[ATTR_CONFIG_ENTRY])
+    entry, price_at, products = _price_function(hass, call.data[ATTR_CONFIG_ENTRY])
+    if is_dynamic_price(products):
+        # The curve stays hourly: a dynamic price enters as the mean of the
+        # hour's four quarters, an hour not published yet has no value.
+        price_at = hour_mean(price_at)
     now = dt_util.now()
     # Default: from the current hour (a load is shifted into the future, past
     # hours would only clutter the cheapest list) to the end of tomorrow.

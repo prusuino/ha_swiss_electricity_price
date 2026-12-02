@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Dynamic tariffs.** Since 2026 operators may offer grid and energy tariffs whose price changes every quarter of an hour. Such a product has no rates in the operator's tariff file; the file names the address its prices are published at. The integration now reads them: a dynamic product can be chosen at setup and in the Configure dialog like any other, and its rate of the quarter-hour takes the place of the high or low rate in the combined price — with the municipal and cantonal levies and VAT added as for every other product. Which operators offer one is not listed anywhere in the integration; it follows from their files (at the time of writing EKZ and Groupe E for 2026, CKW from 2027).
+- **What a dynamic entry shows**: the combined price and the product's own rate change at every quarter of an hour. `raw_today` and `raw_tomorrow` have one entry per quarter-hour and reach as far as the operator has published (tomorrow's prices appear some time in the afternoon or evening). The tariff level of a dynamic energy product reads "Dynamic tariff"; it has no high-tariff binary sensor and no tariff calendar. The action `get_price_schedule` stays hourly, each hour being the mean of its four quarters. The diagnostics download says where the prices are read and how far they reach.
+- **How often the operator is asked**: only for the product an entry is set to, once an hour while tomorrow's prices are missing, every six hours once they are there, and after ten minutes while there is no price for the present moment. A read that fails keeps the prices already known and is logged once.
+- **Setup checks the prices.** A dynamic product whose prices cannot be read when you choose it is refused with a message instead of ending in an entry without a price.
+- **Products nothing can price are no longer offered at setup** (no rates in the file and no address of dynamic prices). The coordinator has left them out since 1.7.0, so choosing one ended in a repair issue.
+- **Existing entries are unchanged**: no new entities, no additional requests, the same values. One thing changes for everybody: the price curve (`raw_today`, `raw_tomorrow`) of the current-price sensor is no longer written to the database with every state. It stays on the entity for charts and automations.
+
 ## 1.14.0 — 2026-12-01
 
 - **Quality scale: Gold.** Entity names and icons now come from Home Assistant's translation files (German, English, French, Italian) instead of the integration's own lookup and the code, and the integration meets the Gold rules of the Home Assistant integration quality scale (before: Silver). The texts shown as a state or in an attribute — the tariff level, the calculation — stay where they were.

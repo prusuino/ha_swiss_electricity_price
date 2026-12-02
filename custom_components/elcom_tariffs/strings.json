@@ -58,7 +58,8 @@
       "no_matches": "No operator matches that search. Change the search text above and submit again.",
       "manual_url_needs_operator": "A manual URL was entered but no operator was selected. Please also select the operator this URL belongs to.",
       "invalid_time": "Please enter times in HH:MM format (e.g. 06:00).",
-      "choose_levy": "Tick at least one municipal levy."
+      "choose_levy": "Tick at least one municipal levy.",
+      "dynamic_prices_unavailable": "{operator} lists '{product}' as a dynamic tariff, but its prices could not be read just now. Try again later, or choose another product."
     }
   },
   "options": {

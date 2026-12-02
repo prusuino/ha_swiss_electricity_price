@@ -58,7 +58,8 @@
       "no_matches": "Kein Betreiber entspricht dieser Suche. Ändere den Suchtext oben und sende erneut ab.",
       "manual_url_needs_operator": "Es wurde eine manuelle URL eingegeben, aber kein Betreiber ausgewählt. Bitte wähle zusätzlich den Betreiber aus, zu dem diese URL gehört.",
       "invalid_time": "Bitte Uhrzeiten im Format HH:MM eingeben (z.B. 06:00).",
-      "choose_levy": "Hake mindestens eine Gemeindeabgabe an."
+      "choose_levy": "Hake mindestens eine Gemeindeabgabe an.",
+      "dynamic_prices_unavailable": "{operator} führt «{product}» als dynamischen Tarif, die Preise dazu liessen sich aber gerade nicht lesen. Später nochmals versuchen oder ein anderes Produkt wählen."
     }
   },
   "options": {

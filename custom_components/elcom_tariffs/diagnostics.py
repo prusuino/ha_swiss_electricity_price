@@ -16,6 +16,22 @@ from homeassistant.core import HomeAssistant
 from .const import CONF_MUNICIPALITY, DOMAIN, USER_AGENT
 
 
+def _dynamic_summary(d: dict) -> dict[str, Any]:
+    """A dynamic product: where its prices are read and how far they reach."""
+    if not d.get("dynamic"):
+        return {}
+    slots = d.get("slots") or []
+    return {
+        "dynamic": True,
+        "dynamic_url": d.get("dynamic_url"),
+        "dynamic_component": d.get("dynamic_component"),
+        "dynamic_read": bool(d.get("dynamic_active")),
+        "dynamic_slots": len(slots),
+        "dynamic_first": slots[0]["start"].isoformat() if slots else None,
+        "dynamic_last": slots[-1]["end"].isoformat() if slots else None,
+    }
+
+
 def _product_summary(products: dict[str, dict]) -> dict[str, Any]:
     return {
         name: {
@@ -28,6 +44,7 @@ def _product_summary(products: dict[str, dict]) -> dict[str, Any]:
             "valid_from": d.get("valid_from"),
             "valid_to": d.get("valid_to"),
             "schedule": d.get("schedule"),
+            **_dynamic_summary(d),
         }
         for name, d in products.items()
     }
