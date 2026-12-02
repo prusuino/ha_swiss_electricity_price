@@ -59,8 +59,8 @@
       "manual_url_needs_operator": "A manual URL was entered but no operator was selected. Please also select the operator this URL belongs to.",
       "invalid_time": "Please enter times in HH:MM format (e.g. 06:00).",
       "choose_levy": "Tick at least one municipal levy.",
-      "dynamic_prices_unavailable": "{operator} lists '{product}' as a dynamic tariff, but its prices could not be read just now. Try again later, or choose another product.",
-      "dynamic_prices_shared": "{operator} publishes '{product}' at the same address as another of its dynamic tariffs, so the prices read there cannot be told apart and may be the other tariff's. It cannot be used until the operator's file names an address of its own. Choose another product."
+      "dynamic_prices_unavailable": "{operator} lists \"{product}\" as a dynamic tariff, but its prices could not be read just now. Try again later, or choose another product.",
+      "dynamic_prices_shared": "{operator} publishes \"{product}\" at the same address as another of its dynamic tariffs, so the prices read there cannot be told apart and may belong to the other tariff. It cannot be used until the operator's file names an address of its own. Choose another product."
     }
   },
   "options": {
@@ -83,7 +83,7 @@
     },
     "error": {
       "already_configured": "Another entry already uses this municipality and these tariff products.",
-      "dynamic_prices_shared": "{operator} publishes '{product}' at the same address as another of its dynamic tariffs, so the prices read there cannot be told apart and may be the other tariff's. It cannot be used until the operator's file names an address of its own. Choose another product."
+      "dynamic_prices_shared": "{operator} publishes \"{product}\" at the same address as another of its dynamic tariffs, so the prices read there cannot be told apart and may belong to the other tariff. It cannot be used until the operator's file names an address of its own. Choose another product."
     }
   },
   "entity": {
