@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0 — 2026-12-02
 
 - **Dynamic tariffs.** Since 2026 operators may offer grid and energy tariffs whose price changes every quarter of an hour. Such a product has no rates in the operator's tariff file; the file names the address its prices are published at. The integration now reads them: a dynamic product can be chosen at setup and in the Configure dialog like any other, and its rate of the quarter-hour takes the place of the high or low rate in the combined price — with the municipal and cantonal levies and VAT added as for every other product. Which operators offer one is not listed anywhere in the integration; it follows from their files (at the time of writing EKZ and Groupe E for 2026, CKW from 2027).
 - **What a dynamic entry shows**: the combined price and the product's own rate change at every quarter of an hour. `raw_today` and `raw_tomorrow` have one entry per quarter-hour and reach as far as the operator has published (tomorrow's prices appear some time in the afternoon or evening). The tariff level of a dynamic energy product reads "Dynamic tariff"; it has no high-tariff binary sensor and no tariff calendar. The action `get_price_schedule` stays hourly, each hour being the mean of its four quarters. The diagnostics download says where the prices are read and how far they reach.
