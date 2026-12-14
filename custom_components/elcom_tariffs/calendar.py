@@ -7,6 +7,7 @@ for tariffs with more than one level — a flat tariff has no stretches."""
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.config_entries import ConfigEntry
@@ -48,7 +49,7 @@ class ElcomTariffCalendar(CoordinatorEntity[ElcomTariffCoordinator], CalendarEnt
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"calendar.{prefix}_tariff"
 
-    def _product(self) -> dict | None:
+    def _product(self) -> dict[str, Any] | None:
         return entry_level_product(self.coordinator, self._entry)
 
     @property

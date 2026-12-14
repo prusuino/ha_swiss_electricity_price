@@ -16,7 +16,7 @@ from homeassistant.core import HomeAssistant
 from .const import CONF_MUNICIPALITY, DOMAIN, USER_AGENT
 
 
-def _dynamic_summary(d: dict) -> dict[str, Any]:
+def _dynamic_summary(d: dict[str, Any]) -> dict[str, Any]:
     """A dynamic product: where its prices are read and how far they reach."""
     if not d.get("dynamic"):
         return {}
@@ -35,7 +35,7 @@ def _dynamic_summary(d: dict) -> dict[str, Any]:
     }
 
 
-def _product_summary(products: dict[str, dict]) -> dict[str, Any]:
+def _product_summary(products: dict[str, dict[str, Any]]) -> dict[str, Any]:
     return {
         name: {
             "high_rp_kwh": d.get("high_rp_kwh"),

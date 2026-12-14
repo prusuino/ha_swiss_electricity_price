@@ -416,6 +416,25 @@ async def test_setup_refuses_a_dynamic_product_whose_prices_cannot_be_read(hass:
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
+async def test_setup_refuses_a_dynamic_product_that_names_no_address(hass: HomeAssistant, wednesday_morning, operator_host, dynamic_host) -> None:
+    """Rates of its own in the file, marked as dynamic, but nowhere to read the prices from."""
+    no_address = {
+        **DYNAMIC_GRID,
+        "tariffName": "Netz dynamisch ohne Adresse",
+        "prices": {"base": {"price": 3.0, "priceUnit": "CHF/M"}, "energy": [{"from": "00:00", "to": "00:00", "price": 0.09, "priceUnit": "CHF/kWh"}]},
+    }
+    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, no_address)
+    result = await _location_step(hass)
+    assert "Netz dynamisch ohne Adresse" in _offered(result, CONF_GRID_PRODUCT)
+    chosen = {CONF_MUNICIPALITY: "Musterwil", CONF_ENERGY_PRODUCT: "Basic Energie", CONF_GRID_PRODUCT: "Netz dynamisch ohne Adresse", CONF_GRID_INCLUDES_LEVIES: False}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], chosen)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "dynamic_prices_unavailable"}
+    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "product": "Netz dynamisch ohne Adresse"}
+    # nothing was asked of a price interface: there is none to ask
+    assert dynamic_host.calls == []
+
+
 SHARED_URL = API + "/shared"
 SHARED_HOME = {**DYNAMIC_GRID, "tariffName": "Netz Haushalt dynamisch", "prices": {"dynamic": {"url": SHARED_URL}}}
 SHARED_BUSINESS = {**DYNAMIC_GRID, "tariffName": "Netz Gewerbe dynamisch", "prices": {"dynamic": {"url": SHARED_URL}}}

@@ -16,6 +16,7 @@ exercised against real operator files outside of Home Assistant.
 from __future__ import annotations
 
 from datetime import date
+from typing import Any
 
 
 def parse_iso_date(value: object) -> date | None:
@@ -31,7 +32,7 @@ def parse_iso_date(value: object) -> date | None:
         return None
 
 
-def select_current_tariffs(tariffs: list[dict], today: date) -> tuple[list[dict], str]:
+def select_current_tariffs(tariffs: list[dict[str, Any]], today: date) -> tuple[list[dict[str, Any]], str]:
     """The records of `tariffs` that apply on `today`, plus a short reason
     for the log: "current", "upcoming", "expired" or "undated".
 
@@ -46,8 +47,8 @@ def select_current_tariffs(tariffs: list[dict], today: date) -> tuple[list[dict]
        nearest tariffs beats showing nothing; the validity-year diagnostic
        reveals which year is being shown.
     """
-    undated: list[dict] = []
-    dated: list[tuple[date, date | None, dict]] = []
+    undated: list[dict[str, Any]] = []
+    dated: list[tuple[date, date | None, dict[str, Any]]] = []
     for record in tariffs:
         start = parse_iso_date(record.get("startDate"))
         if start is None:
@@ -71,13 +72,13 @@ def select_current_tariffs(tariffs: list[dict], today: date) -> tuple[list[dict]
     return [r for start, _end, r in dated if start == chosen] + undated, "expired"
 
 
-def select_upcoming_tariffs(tariffs: list[dict], today: date) -> tuple[list[dict], date | None]:
+def select_upcoming_tariffs(tariffs: list[dict[str, Any]], today: date) -> tuple[list[dict[str, Any]], date | None]:
     """The records of the nearest set that starts after `today` — those
     sharing the earliest future startDate — and that date. ([], None) when
     the file holds nothing beyond today's set. Operators publish next
     year's tariffs months ahead (the ElCom deadline is 31 August), so from
     late summer on most files carry both."""
-    future: list[tuple[date, dict]] = []
+    future: list[tuple[date, dict[str, Any]]] = []
     for record in tariffs:
         start = parse_iso_date(record.get("startDate"))
         if start is not None and start > today:
@@ -99,7 +100,7 @@ _SECONDARY_METER_MARKERS = (
 )
 
 
-def is_secondary_meter_fee(record: dict) -> bool:
+def is_secondary_meter_fee(record: dict[str, Any]) -> bool:
     """True for a regional-fee record that applies to secondary meters
     only. BKW lists a reduced "Konzessionsabgabe für Zweitzähler" next to
     the regular concession fee of the same municipality; both carry the
@@ -111,10 +112,9 @@ def is_secondary_meter_fee(record: dict) -> bool:
     return any(marker in text for marker in _SECONDARY_METER_MARKERS)
 
 
-def tariff_validity_end(tariffs: list[dict]) -> date | None:
+def tariff_validity_end(tariffs: list[dict[str, Any]]) -> date | None:
     """The latest endDate among the given (already selected) records, or
     None when none carries one — used to know when the selection has to be
     redone."""
-    ends = [parse_iso_date(r.get("endDate")) for r in tariffs]
-    ends = [e for e in ends if e is not None]
+    ends = [e for e in (parse_iso_date(r.get("endDate")) for r in tariffs) if e is not None]
     return max(ends) if ends else None

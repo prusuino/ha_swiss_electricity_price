@@ -5,6 +5,8 @@ dashboard conditional cards. Only created for tariffs that actually have
 more than one level."""
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -57,11 +59,12 @@ class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], Bin
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"binary_sensor.{prefix}_high_tariff"
 
-    def _data(self) -> dict:
+    def _data(self) -> dict[str, Any]:
         data = self.coordinator.data or {}
         if self._product is None:
             return data
-        return data.get("energy", {}).get(self._product, {})
+        product: dict[str, Any] = data.get("energy", {}).get(self._product, {})
+        return product
 
     @property
     def available(self) -> bool:
@@ -73,7 +76,7 @@ class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], Bin
         return None if level is None else level == "high"
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         d = self._data()
         if not d:
             return {}

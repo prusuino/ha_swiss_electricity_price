@@ -21,6 +21,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from typing import Any
+
+from aiohttp import ClientSession, ClientTimeout
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -69,7 +72,7 @@ def _looks_like_json(body: bytes) -> bool:
     return body.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] in (b"{", b"[")
 
 
-async def _verify_reachable(session, url: str) -> bool:
+async def _verify_reachable(session: ClientSession, url: str) -> bool:
     """Live-check whether a URL that looks like a direct JSON link actually
     serves JSON. A URL merely ending in .json is not enough — ElCom's
     registry is self-reported and often stale (moved or removed files) —
@@ -81,7 +84,7 @@ async def _verify_reachable(session, url: str) -> bool:
     status code alone."""
     try:
         async with session.get(
-            url, headers=OPERATOR_REQUEST_HEADERS, timeout=_VERIFY_TIMEOUT_SECONDS, allow_redirects=True
+            url, headers=OPERATOR_REQUEST_HEADERS, timeout=ClientTimeout(total=_VERIFY_TIMEOUT_SECONDS), allow_redirects=True
         ) as resp:
             if resp.status >= 400:
                 _LOGGER.debug("Registered link %s answered HTTP %s", url, resp.status)
@@ -93,7 +96,7 @@ async def _verify_reachable(session, url: str) -> bool:
     return _looks_like_json(chunk)
 
 
-async def async_verify_direct_links(hass: HomeAssistant, operators: list[dict]) -> None:
+async def async_verify_direct_links(hass: HomeAssistant, operators: list[dict[str, Any]]) -> None:
     """Live-check the given operators' registered links (only those that
     look like direct JSON links) and clear likely_direct where the check
     fails. Mutates the dicts in place. Meant to be called for the handful
@@ -103,7 +106,7 @@ async def async_verify_direct_links(hass: HomeAssistant, operators: list[dict]) 
     semaphore = asyncio.Semaphore(_VERIFY_CONCURRENCY)
     candidates = [o for o in operators if o["likely_direct"]]
 
-    async def _check(op: dict) -> None:
+    async def _check(op: dict[str, Any]) -> None:
         async with semaphore:
             op["likely_direct"] = await _verify_reachable(session, _with_scheme(op["url"]))
 
@@ -112,7 +115,7 @@ async def async_verify_direct_links(hass: HomeAssistant, operators: list[dict]) 
 
 async def async_fetch_operator_directory(
     hass: HomeAssistant, year: int | None = None, verify: bool = True
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """Fetch all Swiss grid operators and their registered tariff file link
     for the given year (defaults to the current year).
 
@@ -136,11 +139,11 @@ async def async_fetch_operator_directory(
         "Content-Type": "application/sparql-query",
         "Accept": "application/sparql-results+json",
     }
-    async with session.post(LINDAS_SPARQL_URL, data=query, headers=headers, timeout=30) as resp:
+    async with session.post(LINDAS_SPARQL_URL, data=query, headers=headers, timeout=ClientTimeout(total=30)) as resp:
         resp.raise_for_status()
         data = await resp.json(content_type=None)
 
-    operators: dict[str, dict] = {}
+    operators: dict[str, dict[str, Any]] = {}
     for row in data.get("results", {}).get("bindings", []):
         op_id = row["operator"]["value"]
         name = row["name"]["value"]
@@ -192,7 +195,7 @@ async def async_fetch_operator_url(
         "Content-Type": "application/sparql-query",
         "Accept": "application/sparql-results+json",
     }
-    async with session.post(LINDAS_SPARQL_URL, data=query, headers=headers, timeout=30) as resp:
+    async with session.post(LINDAS_SPARQL_URL, data=query, headers=headers, timeout=ClientTimeout(total=30)) as resp:
         resp.raise_for_status()
         data = await resp.json(content_type=None)
     bindings = data.get("results", {}).get("bindings", [])
@@ -211,7 +214,7 @@ def _pick_tariff_link(html: str) -> str | None:
     """The most plausible tariff-file link on an operator's page: a .json
     link whose name mentions tariffs or prices first, otherwise the first
     .json link that is not site furniture."""
-    candidates = []
+    candidates: list[str] = []
     for found in _LINK_RE.findall(html):
         low = found.lower()
         if any(marker in low for marker in _NOT_A_TARIFF):
@@ -245,7 +248,7 @@ async def async_resolve_tariff_url(hass: HomeAssistant, registered_url: str) -> 
         return url
 
     session = async_get_clientsession(hass)
-    async with session.get(url, headers=OPERATOR_REQUEST_HEADERS, timeout=25) as resp:
+    async with session.get(url, headers=OPERATOR_REQUEST_HEADERS, timeout=ClientTimeout(total=25)) as resp:
         resp.raise_for_status()
         body = await resp.read()
         final_url = str(resp.url)

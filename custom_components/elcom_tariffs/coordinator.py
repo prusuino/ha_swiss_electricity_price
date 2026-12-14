@@ -27,6 +27,9 @@ import logging
 import random
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
+from typing import Any
+
+from aiohttp import ClientTimeout
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -116,11 +119,11 @@ _MONTH_SPELLINGS: dict[str, int] = {
 }
 
 
-def _weekday_tokens(raw: list | None) -> list[str]:
+def _weekday_tokens(raw: list[Any] | None) -> list[str]:
     return [str(t).strip().rstrip(".").lower() for t in (raw or []) if str(t).strip()]
 
 
-def weekday_language(windows: list[dict]) -> str:
+def weekday_language(windows: list[dict[str, Any]]) -> str:
     """The spelling that recognises most of the weekday tokens across all
     of a product's windows — judged over the whole product, since a single
     window such as ["Sa", "Di"] is ambiguous on its own. Ties go to
@@ -130,7 +133,7 @@ def weekday_language(windows: list[dict]) -> str:
     return max(_WEEKDAY_SPELLINGS, key=lambda lang: scores[lang])
 
 
-def normalize_weekdays(raw: list | None, language: str = "en") -> list[str] | None:
+def normalize_weekdays(raw: list[Any] | None, language: str = "en") -> list[str] | None:
     """Weekday tokens as the file spells them -> canonical WEEKDAY_ABBR
     list, or None when the window applies to every day (empty, "all", or
     a spelling nobody recognises — a window must not silently vanish).
@@ -154,7 +157,7 @@ def normalize_weekdays(raw: list | None, language: str = "en") -> list[str] | No
     return [WEEKDAY_ABBR[i] for i in sorted(days)]
 
 
-def normalize_months(raw: list | None) -> list[str] | None:
+def normalize_months(raw: list[Any] | None) -> list[str] | None:
     """Month tokens as the file spells them -> canonical MONTH_ABBR list,
     or None when the window applies all year (or a spelling is unknown)."""
     if not raw:
@@ -204,7 +207,7 @@ def _time_in_window(now_min: int, from_min: int, to_min: int) -> bool:
     return now_min >= from_min or now_min < to_min
 
 
-def _current_window(windows: list[dict], now: datetime) -> dict | None:
+def _current_window(windows: list[dict[str, Any]], now: datetime) -> dict[str, Any] | None:
     weekday = WEEKDAY_ABBR[now.weekday()]
     month = MONTH_ABBR[now.month - 1]
     now_min = now.hour * 60 + now.minute
@@ -224,7 +227,7 @@ def _current_window(windows: list[dict], now: datetime) -> dict | None:
     return min(windows, key=lambda w: w["rp_kwh"]) if windows else None
 
 
-def current_rate(product: dict, now: datetime) -> tuple[float | None, str | None]:
+def current_rate(product: dict[str, Any], now: datetime) -> tuple[float | None, str | None]:
     """The (Rp/kWh, level key) of a parsed product that applies at `now`,
     or (None, None) when none of its windows covers that moment. Evaluated
     by the entities on every read — never cached in coordinator data.
@@ -244,7 +247,7 @@ def current_rate(product: dict, now: datetime) -> tuple[float | None, str | None
     return active["rp_kwh"], active["level"]
 
 
-def standard_in_force(product: dict, now: datetime) -> dict | None:
+def standard_in_force(product: dict[str, Any], now: datetime) -> dict[str, Any] | None:
     """For a dynamic product without a published price at `now`: the
     operator's standard product that applies in its place (`name`,
     `product`), where the operator has such a rule and its hour has passed
@@ -256,7 +259,7 @@ def standard_in_force(product: dict, now: datetime) -> dict | None:
     return standard if standard_applies(now, product.get("read_at"), standard["hour"]) else None
 
 
-def next_switch_time(products: Iterable[dict], now: datetime) -> datetime:
+def next_switch_time(products: Iterable[dict[str, Any]], now: datetime) -> datetime:
     """The next wall-clock moment at which the active window of any of the
     given products can change: the earliest from/to boundary after `now`.
     Midnight is always included, since weekday- or month-restricted windows
@@ -278,7 +281,7 @@ def next_switch_time(products: Iterable[dict], now: datetime) -> datetime:
     return min(candidates)
 
 
-def is_priced(record: dict) -> bool:
+def is_priced(record: dict[str, Any]) -> bool:
     """True for an energy or grid record a price can be worked out for:
     it has price windows that are not all zero, or it is a dynamic product
     that names the address of its prices."""
@@ -300,16 +303,16 @@ def _price_level(all_prices: list[float], price: float) -> str:
     return "medium"
 
 
-async def async_fetch_raw_tariffs(hass: HomeAssistant, json_url: str) -> dict:
+async def async_fetch_raw_tariffs(hass: HomeAssistant, json_url: str) -> dict[str, Any]:
     """Fetch the tariff JSON from an already-resolved direct URL."""
     session = async_get_clientsession(hass)
-    async with session.get(json_url, headers=OPERATOR_REQUEST_HEADERS, timeout=25) as resp:
+    async with session.get(json_url, headers=OPERATOR_REQUEST_HEADERS, timeout=ClientTimeout(total=25)) as resp:
         resp.raise_for_status()
         body = await resp.read()
     return decode_tariff_file(body)
 
 
-def decode_tariff_file(body: bytes) -> dict:
+def decode_tariff_file(body: bytes) -> dict[str, Any]:
     """Parse an operator's file. The format is JSON, hence UTF-8, but a
     few operators export it in a Windows code page (two Romandy utilities
     in the 11/2026 survey), which otherwise fails on the first accent."""
@@ -318,12 +321,16 @@ def decode_tariff_file(body: bytes) -> dict:
     except UnicodeDecodeError:
         _LOGGER.warning("Tariff file is not UTF-8, reading it as Windows-1252")
         text = body.decode("cp1252", errors="replace")
-    return json.loads(text)
+    data: dict[str, Any] = json.loads(text)
+    return data
 
 
-class _ElcomBaseCoordinator(DataUpdateCoordinator[dict]):
+class _ElcomBaseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """Shared by both coordinators: per-entry naming, and the timer that
     re-pushes the fetched data to the entities at every window boundary."""
+
+    # Always created for an entry (see __init__), never without one.
+    config_entry: ConfigEntry
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry, update_interval: timedelta) -> None:
         super().__init__(
@@ -335,25 +342,25 @@ class _ElcomBaseCoordinator(DataUpdateCoordinator[dict]):
         )
         self._unsub_switch_timer: CALLBACK_TYPE | None = None
 
-    async def _async_fetch_data(self) -> dict:
+    async def _async_fetch_data(self) -> dict[str, Any]:
         raise NotImplementedError
 
-    def _switch_products(self, data: dict) -> list[dict]:
+    def _switch_products(self, data: dict[str, Any]) -> list[dict[str, Any]]:
         """The parsed products whose windows decide when the timer fires."""
         raise NotImplementedError
 
-    def _data_expired(self, data: dict) -> bool:
+    def _data_expired(self, data: dict[str, Any]) -> bool:
         """True when the fetched data no longer applies and has to be
         re-fetched instead of merely re-pushed to the entities."""
         return False
 
-    async def _async_update_data(self) -> dict:
+    async def _async_update_data(self) -> dict[str, Any]:
         data = await self._async_fetch_data()
         self._async_arm_switch_timer(data)
         return data
 
     @callback
-    def _async_arm_switch_timer(self, data: dict) -> None:
+    def _async_arm_switch_timer(self, data: dict[str, Any]) -> None:
         self._async_drop_switch_timer()
         when = next_switch_time(self._switch_products(data), dt_util.now())
         self._unsub_switch_timer = async_track_point_in_time(self.hass, self._async_switch_fired, when)
@@ -395,14 +402,14 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         # The published quarter-hour prices of the dynamic products this
         # entry is set to, by (address, component). They outlive the daily
         # read of the tariff file, which builds the products anew.
-        self._dynamic_store: dict[tuple[str, str], list[dict]] = {}
+        self._dynamic_store: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self._dynamic_failed: set[tuple[str, str]] = set()
         self._unsub_dynamic_timer: CALLBACK_TYPE | None = None
 
-    def _switch_products(self, data: dict) -> list[dict]:
+    def _switch_products(self, data: dict[str, Any]) -> list[dict[str, Any]]:
         return [*data.get("energy", {}).values(), *data.get("grid", {}).values()]
 
-    def _dynamic_products(self, data: dict) -> list[dict]:
+    def _dynamic_products(self, data: dict[str, Any]) -> list[dict[str, Any]]:
         """The dynamic products among the two this entry is set to. The
         operator's other dynamic products are never read."""
         entry_data = self.config_entry.data
@@ -413,7 +420,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         return [product for product in chosen if product and product.get("dynamic")]
 
     @staticmethod
-    def _standard_product(data: dict, product: dict) -> dict | None:
+    def _standard_product(data: dict[str, Any], product: dict[str, Any]) -> dict[str, Any] | None:
         """The operator's standard product that applies while this dynamic
         product's prices are missing, where the operator has such a rule
         (see dynamic_prices._STANDARD_RULES) and the file holds the product."""
@@ -429,7 +436,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         name = standard_product_name(rule, component, own, fixed)
         return {"name": name, "hour": rule["hour"], "product": group[name]} if name else None
 
-    async def _async_read_dynamic(self, data: dict) -> None:
+    async def _async_read_dynamic(self, data: dict[str, Any]) -> None:
         """Read the quarter-hour prices of the entry's dynamic products
         and hand them to the products. A read that fails keeps what is
         known: the prices of the hours ahead were published before. It is
@@ -439,7 +446,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         for product in self._dynamic_products(data):
             key = (product["dynamic_url"], product["dynamic_component"])
             problem: str | None = None
-            fresh: list[dict] = []
+            fresh: list[dict[str, Any]] = []
             try:
                 fresh = await async_fetch_slots(session, key[0], key[1], now, OPERATOR_REQUEST_HEADERS)
             except Exception as err:  # noqa: BLE001 - any failure means "keep the prices already known"
@@ -461,7 +468,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             product["standard"] = self._standard_product(data, product)
 
     @callback
-    def _async_arm_dynamic_timer(self, data: dict) -> None:
+    def _async_arm_dynamic_timer(self, data: dict[str, Any]) -> None:
         """Plan the next read of the dynamic prices; no timer for an entry
         without a dynamic product. A few seconds chosen at random keep the
         installations from asking the operator all at the same moment."""
@@ -502,11 +509,13 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         super().async_cancel_switch_timer()
         self._async_cancel_dynamic_timer()
 
-    def _data_expired(self, data: dict) -> bool:
-        period_end = data.get("tariff_period_end")
-        return bool(period_end) and dt_util.now().date() > date.fromisoformat(period_end)
+    def _data_expired(self, data: dict[str, Any]) -> bool:
+        period_end: str | None = data.get("tariff_period_end")
+        if not period_end:
+            return False
+        return dt_util.now().date() > date.fromisoformat(period_end)
 
-    async def _async_fetch_from_registration(self, registered_url: str) -> tuple[str, dict]:
+    async def _async_fetch_from_registration(self, registered_url: str) -> tuple[str, dict[str, Any]]:
         """Resolve a registered URL and fetch the file behind it. If that
         fails, fall back once to the URL the operator registered for NEXT
         year (if any, and if different): from autumn on, many operators
@@ -569,7 +578,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             entry, data={**entry.data, CONF_TARIFF_URL: current_registered}
         )
 
-    async def _async_fetch_data(self) -> dict:
+    async def _async_fetch_data(self) -> dict[str, Any]:
         await self._async_refresh_registered_url()
 
         # Always re-discover the actual tariff-file link fresh on every
@@ -630,7 +639,8 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             next_period = None
             if selection == "current":
                 upcoming, upcoming_start = select_upcoming_tariffs(raw.get("tariffs", []), today)
-                if upcoming:
+                # a set that is not empty always comes with its start date
+                if upcoming and upcoming_start is not None:
                     upcoming_parsed = self._parse_for_entry(upcoming)
                     if upcoming_parsed["energy"] or upcoming_parsed["grid"]:
                         next_period = {"valid_from": upcoming_start.isoformat(), **upcoming_parsed}
@@ -674,7 +684,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         return data
 
     @callback
-    def _async_check_selection(self, data: dict) -> None:
+    def _async_check_selection(self, data: dict[str, Any]) -> None:
         """Raise (or withdraw) the repair issue telling the user that the
         energy/grid product or municipality chosen at setup is no longer in
         the operator's file — operators rename products or drop the
@@ -712,7 +722,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         )
 
     @callback
-    def _async_check_municipal_levy(self, data: dict) -> None:
+    def _async_check_municipal_levy(self, data: dict[str, Any]) -> None:
         """Raise (or withdraw) the repair issue asking which municipal levy
         is on the bill: the file lists several for the chosen municipality
         and neither the chosen grid product nor an earlier choice settles
@@ -741,7 +751,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         )
 
     @callback
-    def _async_notify_next_period(self, data: dict) -> None:
+    def _async_notify_next_period(self, data: dict[str, Any]) -> None:
         """Once per upcoming tariff period: a persistent notification with
         the change of the configured energy + grid rates. Remembered in
         the entry data by the period's start date so it is not repeated at
@@ -761,8 +771,8 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             # A price by the quarter-hour has no high and low rate to compare.
             return
 
-        def level(product: dict, key: str) -> float:
-            value = product.get(key)
+        def level(product: dict[str, Any], key: str) -> float:
+            value: float | None = product.get(key)
             return value if value is not None else product["windows"][0]["rp_kwh"]
 
         old_high = level(old_e, "high_rp_kwh") + level(old_g, "high_rp_kwh")
@@ -815,7 +825,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         return round(value * 100, 3)
 
     @staticmethod
-    def cantonal_levy_name(record: dict, canton: dict) -> str:
+    def cantonal_levy_name(record: dict[str, Any], canton: dict[str, Any]) -> str:
         """The name a `cantonalTaxes` entry is known by in the entry data
         and the entity ids: canton abbreviation plus the operator's own
         label — the entry's comment where there is one ("VD – Taxe
@@ -827,7 +837,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         return f"{abbr} – {label}" if abbr and label else abbr or label
 
     @classmethod
-    def _parse_cantonal_levies(cls, record: dict, cantonal: dict[str, dict]) -> None:
+    def _parse_cantonal_levies(cls, record: dict[str, Any], cantonal: dict[str, dict[str, Any]]) -> None:
         """The `cantonalTaxes` entries of one regional-fee record, parsed
         like a product (they can carry time windows: Geneva's PCP has a
         high and a low rate). Operators fill this section very
@@ -863,7 +873,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             parsed["tariff_name"] = record.get("tariffName")
             cantonal[name] = parsed
 
-    def _parse_for_entry(self, tariffs: list[dict]) -> dict:
+    def _parse_for_entry(self, tariffs: list[dict[str, Any]]) -> dict[str, Any]:
         """One set of records as this entry sees it: the municipal levies
         resolved with its grid product and its own choice of records."""
         data = self.config_entry.data
@@ -878,13 +888,13 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
     @classmethod
     def _parse_tariff_records(
         cls,
-        tariffs: list[dict],
+        tariffs: list[dict[str, Any]],
         *,
         grid_product: str | None = None,
         energy_product: str | None = None,
         municipality: str | None = None,
         municipal_levies: list[str] | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Energy/grid products, metering fees, municipality and cantonal
         levies of one set of records (today's set, or next year's for the
         preview).
@@ -899,13 +909,13 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         otherwise). The record stays among the products, marked
         `municipal_levy`, so that its sensor stays; a product the entry
         itself is set to is never counted a second time as its levy."""
-        energy_tariffs: dict[str, dict] = {}
-        grid_tariffs: dict[str, dict] = {}
-        metering_tariffs: dict[str, dict] = {}
-        levy_records: dict[str, list[dict]] = {}
-        cantonal: dict[str, dict] = {}
-        secondary_meter_records: dict[str, list[dict]] = {}
-        levy_products: list[tuple[str, dict]] = []
+        energy_tariffs: dict[str, dict[str, Any]] = {}
+        grid_tariffs: dict[str, dict[str, Any]] = {}
+        metering_tariffs: dict[str, dict[str, Any]] = {}
+        levy_records: dict[str, list[dict[str, Any]]] = {}
+        cantonal: dict[str, dict[str, Any]] = {}
+        secondary_meter_records: dict[str, list[dict[str, Any]]] = {}
+        levy_products: list[tuple[str, dict[str, Any]]] = []
         has_regional_fees = False
         # Dynamic products the file gives the address of another product.
         shared = shared_address(tariffs)
@@ -976,7 +986,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         for mname, records in secondary_meter_records.items():
             levy_records.setdefault(mname, records)
         grid = grid_tariffs.get(grid_product or "") or {}
-        municipalities: dict[str, dict] = {}
+        municipalities: dict[str, dict[str, Any]] = {}
         for mname, records in levy_records.items():
             assign_keys(records)
             municipalities[mname] = resolve_municipal_levy(
@@ -1007,7 +1017,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         }
 
     @classmethod
-    def _parse_dynamic_tariff(cls, t: dict) -> dict:
+    def _parse_dynamic_tariff(cls, t: dict[str, Any]) -> dict[str, Any]:
         """A dynamic product: everything a product has but the windows,
         plus where its prices are read and which component of the answer
         is its own. `slots` is filled by the coordinator of an entry that
@@ -1021,7 +1031,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         }
 
     @staticmethod
-    def _parse_time_tariff(t: dict) -> dict:
+    def _parse_time_tariff(t: dict[str, Any]) -> dict[str, Any]:
         """Parse one energy/grid product. `windows` is the internal,
         pre-parsed list current_rate() evaluates at read time; `schedule`
         is the same information in the shape exposed as an attribute."""
@@ -1092,7 +1102,7 @@ class ElcomManualTariffCoordinator(_ElcomBaseCoordinator):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, entry, timedelta(hours=UPDATE_INTERVAL_HOURS))
 
-    def _switch_products(self, data: dict) -> list[dict]:
+    def _switch_products(self, data: dict[str, Any]) -> list[dict[str, Any]]:
         return [data]
 
     async def _async_check_operator_link(self) -> None:
@@ -1131,7 +1141,7 @@ class ElcomManualTariffCoordinator(_ElcomBaseCoordinator):
             translation_placeholders={"operator": entry.data[CONF_OPERATOR_NAME]},
         )
 
-    async def _async_fetch_data(self) -> dict:
+    async def _async_fetch_data(self) -> dict[str, Any]:
         if self.data is None:
             # First refresh (entry setup): run the link check in the
             # background so up to ~80 s of network timeouts never delay the

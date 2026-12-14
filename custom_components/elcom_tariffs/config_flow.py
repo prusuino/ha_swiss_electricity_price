@@ -19,11 +19,9 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import voluptuous as vol
-
-from homeassistant.config_entries import ConfigEntry, ConfigFlow, OptionsFlow
+from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.helpers import entity_registry as er
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     SelectOptionDict,
@@ -32,6 +30,11 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
 )
 from homeassistant.util import dt as dt_util
+
+try:  # Home Assistant 2026.10 and newer validate with probatio
+    import probatio as vol
+except ImportError:  # pragma: no cover - older Home Assistant
+    import voluptuous as vol  # type: ignore[no-redef]
 
 # Whether the entry's update listener reloads the entry on a change (then a
 # reconfigure must not reload again, see _finish). Here it only pushes the
@@ -100,21 +103,21 @@ def _time_str(value: str) -> str:
     return value
 
 
-def _current_tariffs(raw: dict) -> list[dict]:
+def _current_tariffs(raw: dict[str, Any]) -> list[dict[str, Any]]:
     """The file's records valid today — operators often ship this year's
     and next year's tariffs in one file under the same product names, and
     the picker must list exactly what the coordinator will later parse."""
     return select_current_tariffs(raw.get("tariffs", []), dt_util.now().date())[0]
 
 
-def _choosable(products: dict, chosen: str | None) -> list[str]:
+def _choosable(products: dict[str, Any], chosen: str | None) -> list[str]:
     """The parsed products on offer in the Configure dialog: all of them
     but a municipal levy published as a product, unless the entry is
     already set to it."""
     return [name for name, product in products.items() if not product.get("municipal_levy") or name == chosen]
 
 
-def _list_products(raw: dict, tariff_type: str) -> list[str]:
+def _list_products(raw: dict[str, Any], tariff_type: str) -> list[str]:
     """Tariff product names (tariffName, verbatim) of the given type
     (electricity or grid) — used to let the user pick their own energy and
     grid product directly, rather than trying to auto-pair them by name
@@ -141,7 +144,7 @@ def _list_products(raw: dict, tariff_type: str) -> list[str]:
     return names
 
 
-def _dynamic_record(raw: dict, tariff_type: str, name: str) -> dict | None:
+def _dynamic_record(raw: dict[str, Any], tariff_type: str, name: str) -> dict[str, Any] | None:
     """The record of a chosen product when it is a dynamic one — the last
     of that name, the one the coordinator keeps."""
     found = None
@@ -151,7 +154,7 @@ def _dynamic_record(raw: dict, tariff_type: str, name: str) -> dict | None:
     return found if found is not None and is_dynamic(found) and is_priced(found) else None
 
 
-def _list_municipalities(raw: dict) -> list[str]:
+def _list_municipalities(raw: dict[str, Any]) -> list[str]:
     names: set[str] = set()
     for tariff in _current_tariffs(raw):
         if tariff.get("tariffType") != "regional_fees":
@@ -163,22 +166,24 @@ def _list_municipalities(raw: dict) -> list[str]:
     return sorted(names)
 
 
-def _list_cantonal(raw: dict) -> dict[str, dict]:
+def _list_cantonal(raw: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """The file's cantonal levies valid today, parsed as the coordinator
     will parse them (same names, same rates)."""
-    return ElcomTariffCoordinator._parse_tariff_records(_current_tariffs(raw))["cantonal"]
+    cantonal: dict[str, dict[str, Any]] = ElcomTariffCoordinator._parse_tariff_records(_current_tariffs(raw))["cantonal"]
+    return cantonal
 
 
-def _municipal_levy(raw: dict, municipality: str, grid_product: str) -> dict | None:
+def _municipal_levy(raw: dict[str, Any], municipality: str, grid_product: str) -> dict[str, Any] | None:
     """The municipality's levy as the coordinator will parse it for this
     grid product, before any choice of the customer."""
     if not municipality:
         return None
     parsed = ElcomTariffCoordinator._parse_tariff_records(_current_tariffs(raw), grid_product=grid_product)
-    return parsed["municipalities"].get(municipality)
+    levy: dict[str, Any] | None = parsed["municipalities"].get(municipality)
+    return levy
 
 
-def _municipal_selector(levy: dict) -> SelectSelector:
+def _municipal_selector(levy: dict[str, Any]) -> SelectSelector:
     """The municipality's levy records for ticking, each with its rate."""
     return SelectSelector(
         SelectSelectorConfig(
@@ -193,7 +198,7 @@ def _municipal_selector(levy: dict) -> SelectSelector:
     )
 
 
-def _cantonal_label(name: str, levy: dict) -> str:
+def _cantonal_label(name: str, levy: dict[str, Any]) -> str:
     """A cantonal levy as listed for choosing: its name and its rate(s)."""
     high, low = levy.get("high_rp_kwh"), levy.get("low_rp_kwh")
     if high is not None and low is not None:
@@ -206,7 +211,7 @@ def _cantonal_label(name: str, levy: dict) -> str:
     return f"{name} ({rp:g} Rp/kWh)"
 
 
-def _cantonal_selector(cantonal: dict[str, dict]) -> SelectSelector:
+def _cantonal_selector(cantonal: dict[str, dict[str, Any]]) -> SelectSelector:
     return SelectSelector(
         SelectSelectorConfig(
             options=[SelectOptionDict(value=name, label=_cantonal_label(name, levy)) for name, levy in cantonal.items()],
@@ -223,17 +228,17 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 2
 
     def __init__(self) -> None:
-        self._operators: list[dict] = []
-        self._entry = None  # the ConfigEntry being reconfigured, if any
-        self._matches: list[dict] = []
-        self._selected: dict | None = None
-        self._raw: dict | None = None
+        self._operators: list[dict[str, Any]] = []
+        self._entry: ConfigEntry | None = None  # the entry being reconfigured, if any
+        self._matches: list[dict[str, Any]] = []
+        self._selected: dict[str, Any] | None = None
+        self._raw: dict[str, Any] | None = None
         self._verified: set[str] = set()
-        self._location: dict | None = None
+        self._location: dict[str, Any] | None = None
 
     # ------------------------------------------------------------ reconfigure
 
-    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None):
+    async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Change the entry with the same steps as its setup. The entry
         keeps its id, so its entities keep their ids and history; the
         entities of a station or location that is no longer selected are
@@ -253,7 +258,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         if self._entry is None or self.unique_id != self._entry.unique_id:
             self._abort_if_unique_id_configured()
 
-    def _finish(self, *, title: str, data: dict[str, Any], options: dict[str, Any] | None = None):
+    def _finish(self, *, title: str, data: dict[str, Any], options: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Create the entry, or update the one being reconfigured in place."""
         if self._entry is None:
             if options is not None:
@@ -282,7 +287,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
             self.hass.config_entries.async_schedule_reload(entry.entry_id)
         return self.async_abort(reason="reconfigure_successful")
 
-    def _reconfigured_options(self, entry, options: dict[str, Any] | None) -> dict[str, Any]:
+    def _reconfigured_options(self, entry: ConfigEntry, options: dict[str, Any] | None) -> dict[str, Any]:
         """The options to keep on a reconfigure: the user's current ones."""
         return dict(entry.options)
 
@@ -299,7 +304,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         await async_verify_direct_links(self.hass, pending)
         self._verified.update(o["id"] for o in pending)
 
-    async def async_step_user(self, user_input: dict[str, Any] | None = None):
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
 
         if not self._operators:
@@ -417,10 +422,14 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
             record = _dynamic_record(self._raw, tariff_type, name)
             if record is None:
                 continue
+            url = dynamic_url(record)
+            if url is None:
+                # The record has rates of its own but names no address that
+                # can be used: there is nowhere to read its prices from.
+                _LOGGER.debug("Dynamic prices of %s not readable: the tariff file names no usable address", name)
+                return name
             try:
-                slots = await async_fetch_slots(
-                    session, dynamic_url(record), COMPONENTS[tariff_type], dt_util.now(), OPERATOR_REQUEST_HEADERS
-                )
+                slots = await async_fetch_slots(session, url, COMPONENTS[tariff_type], dt_util.now(), OPERATOR_REQUEST_HEADERS)
             except Exception as err:  # noqa: BLE001 - any failure is reported the same way
                 _LOGGER.debug("Dynamic prices of %s not readable: %s", name, err)
                 slots = []
@@ -428,7 +437,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
                 return name
         return None
 
-    async def async_step_location(self, user_input: dict[str, Any] | None = None):
+    async def async_step_location(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         assert self._selected is not None and self._raw is not None
         municipalities = _list_municipalities(self._raw)
         energy_products = _list_products(self._raw, "electricity")
@@ -515,25 +524,25 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders=placeholders,
         )
 
-    def _create_location_entry(self):
+    def _create_location_entry(self) -> ConfigFlowResult:
         assert self._location is not None
         return self._finish(
             title=self._location["title"], data=self._location["data"], options=self._location["options"]
         )
 
-    def _kept_municipal_levies(self, levy: dict) -> list[str]:
+    def _kept_municipal_levies(self, levy: dict[str, Any] | None) -> list[str]:
         """The records the entry being reconfigured has chosen, as far as
         this municipality still has them."""
         keys = [record["key"] for record in choice_records(levy)]
         return [key for key in self._default(CONF_MUNICIPAL_LEVIES, []) or [] if key in keys]
 
-    async def _async_after_municipal(self):
+    async def _async_after_municipal(self) -> ConfigFlowResult:
         assert self._raw is not None
         if _list_cantonal(self._raw):
             return await self.async_step_cantonal()
         return self._create_location_entry()
 
-    async def async_step_municipal(self, user_input: dict[str, Any] | None = None):
+    async def async_step_municipal(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Only where the file lists several municipal levies for the chosen
         municipality and the grid product does not tell which one applies:
         the customer ticks the one on the bill, or several that add up.
@@ -572,7 +581,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
             },
         )
 
-    async def async_step_cantonal(self, user_input: dict[str, Any] | None = None):
+    async def async_step_cantonal(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Only for a file with a `cantonalTaxes` section: which of its
         entries belong on this customer's bill, and which of those are
         billed without VAT. Nothing is preselected — operators put very
@@ -600,7 +609,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"operator": self._selected["name"], "count": str(len(cantonal))},
         )
 
-    async def async_step_manual(self, user_input: dict[str, Any] | None = None):
+    async def async_step_manual(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Fallback when neither the operator's registered link nor a
         supplied manual URL could be resolved/parsed: let the user enter
         their known rates by hand instead of a dead-end error."""
@@ -669,7 +678,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         return ElcomTariffOptionsFlow()
 
 
-def _entry_title(hass, operator: str, municipality: str, energy_product: str) -> str:
+def _entry_title(hass: HomeAssistant, operator: str, municipality: str, energy_product: str) -> str:
     if municipality:
         return t("device_name", hass, operator=operator, municipality=municipality, energy_product=energy_product)
     return t("device_name_no_municipality", hass, operator=operator, energy_product=energy_product)
@@ -703,11 +712,11 @@ class ElcomTariffOptionsFlow(OptionsFlow):
     the current names are chosen — which used to take removing the entry
     and setting it up again, losing renames and history."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None):
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self.config_entry
         errors: dict[str, str] = {}
         coordinator = getattr(entry, "runtime_data", None)
-        data: dict = {}
+        data: dict[str, Any] = {}
         if CONF_MANUAL_HIGH_RP not in entry.data and coordinator is not None and coordinator.data:
             data = coordinator.data
         energy_products = _choosable(data.get("energy", {}), entry.data.get(CONF_ENERGY_PRODUCT))

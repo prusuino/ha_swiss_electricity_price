@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from typing import Any
 
 # How the levy of a municipality was arrived at (`resolved_by`).
 RESOLVED_SINGLE = "single_record"
@@ -48,7 +49,7 @@ _LEVY_PRODUCT = re.compile(
 )
 
 
-def is_levy_product(record: dict) -> bool:
+def is_levy_product(record: dict[str, Any]) -> bool:
     """An electricity or grid record of the operator's file that is the
     municipal levy rather than a product: named as one, not a standard
     product, and one rate above zero at every hour."""
@@ -60,7 +61,7 @@ def is_levy_product(record: dict) -> bool:
     return len(prices) == 1 and isinstance(next(iter(prices)), (int, float)) and next(iter(prices)) > 0
 
 
-def levy_of_entry(data: dict, municipality: str | None, fallback: dict | None = None) -> dict | None:
+def levy_of_entry(data: dict[str, Any], municipality: str | None, fallback: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The municipal levy on the prices of an entry, out of one parsed set
     of records. With a municipality section: the levy of the entry's
     municipality, None when that one is gone. Without: the levy the
@@ -74,12 +75,12 @@ def levy_of_entry(data: dict, municipality: str | None, fallback: dict | None = 
     return data.get("product_levy") or (fallback or {}).get("product_levy") or {"rp_kwh": 0.0}
 
 
-def normalize_customer_type(value) -> str:
+def normalize_customer_type(value: object) -> str:
     """Customer-type text for comparing: case and spacing do not count."""
     return " ".join(str(value or "").split()).casefold()
 
 
-def normalize_voltage_level(value) -> str:
+def normalize_voltage_level(value: object) -> str:
     """Network level of a record for comparing. The files write it as a
     number or as text (7, "7"); nothing or 0 means it is not stated."""
     if isinstance(value, float) and value.is_integer():
@@ -88,7 +89,7 @@ def normalize_voltage_level(value) -> str:
     return "" if text == "0" else text
 
 
-def assign_keys(records: list[dict]) -> None:
+def assign_keys(records: list[dict[str, Any]]) -> None:
     """Give each record of one municipality the key it is chosen by.
 
     The key is stored in the entry data, so it has to survive the next
@@ -119,24 +120,24 @@ def assign_keys(records: list[dict]) -> None:
         record["key"] = f"{key} #{seen[key]}" if repeated[key] > 1 and seen[key] > 1 else key
 
 
-def _number(value) -> float:
+def _number(value: Any) -> float:
     try:
         return float(value or 0)
     except (TypeError, ValueError):
         return 0.0
 
 
-def _rate(record: dict) -> tuple[float, float]:
+def _rate(record: dict[str, Any]) -> tuple[float, float]:
     return round(_number(record.get("rp_kwh")), 6), round(_number(record.get("base_price_chf")), 6)
 
 
-def has_alternatives(records: list[dict]) -> bool:
+def has_alternatives(records: list[dict[str, Any]]) -> bool:
     """Whether the records differ in what they charge. Several records
     with one and the same rate are no choice at all."""
     return len({_rate(r) for r in records}) > 1
 
 
-def _of_level(records: list[dict], voltage_level) -> list[dict]:
+def _of_level(records: list[dict[str, Any]], voltage_level: object) -> list[dict[str, Any]]:
     """The records a customer on this network level has to do with: those
     of the level and those that state none. All of them where the level
     is unknown or no record carries it."""
@@ -148,11 +149,11 @@ def _of_level(records: list[dict], voltage_level) -> list[dict]:
 
 
 def resolve(
-    records: list[dict],
+    records: list[dict[str, Any]],
     grid_customer_type: str | None = None,
     selected: list[str] | None = None,
-    grid_voltage_level=None,
-) -> dict:
+    grid_voltage_level: object = None,
+) -> dict[str, Any]:
     """The levy of one municipality from all its records (in file order).
 
     Returns the municipality entry as the sensors read it: `rp_kwh` and
@@ -165,7 +166,7 @@ def resolve(
     """
     choices = _of_level(records, grid_voltage_level)
     missing: list[str] = []
-    applied: list[dict] = []
+    applied: list[dict[str, Any]] = []
     resolved_by = UNRESOLVED
     if selected:
         keys = {r["key"] for r in choices}
@@ -214,14 +215,14 @@ def resolve(
     }
 
 
-def choice_records(levy: dict | None) -> list[dict]:
+def choice_records(levy: dict[str, Any] | None) -> list[dict[str, Any]]:
     """The records of a municipality entry the customer chooses between."""
     records = (levy or {}).get("records") or []
     keys = (levy or {}).get("choices")
     return records if keys is None else [r for r in records if r["key"] in keys]
 
 
-def needs_choice(levy: dict | None) -> bool:
+def needs_choice(levy: dict[str, Any] | None) -> bool:
     """Whether the customer has to say which record applies: nothing told
     them apart, or a record chosen earlier is no longer on offer (even
     where the grid product then names one: a choice is not replaced
@@ -233,12 +234,12 @@ def needs_choice(levy: dict | None) -> bool:
     )
 
 
-def offers_choice(levy: dict | None) -> bool:
+def offers_choice(levy: dict[str, Any] | None) -> bool:
     """Whether the municipality has records to choose between at all."""
     return bool(levy) and has_alternatives(choice_records(levy))
 
 
-def record_labels(records: list[dict]) -> dict[str, str]:
+def record_labels(records: list[dict[str, Any]]) -> dict[str, str]:
     """Each record as listed for choosing: its title, what tells it apart
     from the others (network level, comment, customer type) and its rate."""
     comments = {r.get("comment") for r in records}
@@ -258,13 +259,13 @@ def record_labels(records: list[dict]) -> dict[str, str]:
     return labels
 
 
-def applied_text(levy: dict) -> str:
+def applied_text(levy: dict[str, Any]) -> str:
     """The applied record(s) of a municipality entry, as one line."""
     labels = record_labels(levy.get("records") or [])
     return " + ".join(labels[key] for key in levy.get("applied") or [] if key in labels)
 
 
-def levy_attributes(levy: dict) -> dict:
+def levy_attributes(levy: dict[str, Any]) -> dict[str, Any]:
     """What the municipality levy sensor tells about its record(s): the
     applied one(s), how they were found and, where the file has more than
     one, all of them."""

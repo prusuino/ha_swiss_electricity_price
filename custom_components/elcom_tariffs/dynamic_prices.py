@@ -27,7 +27,10 @@ from __future__ import annotations
 import math
 from bisect import bisect_right
 from datetime import datetime, timedelta
+from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from aiohttp import ClientSession, ClientTimeout
 
 # The answer's component for a product of a given type in the tariff file.
 COMPONENTS = {"electricity": "electricity", "grid": "grid"}
@@ -73,12 +76,12 @@ _REGULAR = timedelta(hours=1)
 _COMPLETE = timedelta(hours=6)
 
 
-def is_dynamic(record: dict) -> bool:
+def is_dynamic(record: dict[str, Any]) -> bool:
     """True for a record of the tariff file that is priced dynamically."""
     return str(record.get("tariffForm") or "").strip().lower() == "dynamic"
 
 
-def dynamic_url(record: dict) -> str | None:
+def dynamic_url(record: dict[str, Any]) -> str | None:
     """The address a dynamic product's prices are published at, or None
     when the record names none that can be used. One operator leaves the
     scheme out; an address that is not http(s) is not followed."""
@@ -104,7 +107,7 @@ def _address_key(url: str) -> str:
     return key + ("?" + parts.query if parts.query else "")
 
 
-def shared_address(records: list[dict]) -> set[tuple[str, str]]:
+def shared_address(records: list[dict[str, Any]]) -> set[tuple[str, str]]:
     """The dynamic products of one set of records that cannot be priced
     because the file gives them the address of another product of the same
     type: `(tariffType, tariffName)` each. The address answers for one
@@ -127,7 +130,7 @@ def shared_address(records: list[dict]) -> set[tuple[str, str]]:
     return shared
 
 
-def standard_rule(url: str | None) -> dict | None:
+def standard_rule(url: str | None) -> dict[str, Any] | None:
     """The rule for the address a dynamic product is read at, or None."""
     if not url:
         return None
@@ -142,7 +145,7 @@ def _after_code(name: str) -> str:
     return name.partition(" + ")[2].strip()
 
 
-def standard_product_name(rule: dict, component: str, name: str, candidates: list[str]) -> str | None:
+def standard_product_name(rule: dict[str, Any], component: str, name: str, candidates: list[str]) -> str | None:
     """Among the operator's products with fixed rates (`candidates`, the
     same type as the dynamic product `name`), the standard product the
     rule names — the one that includes the same parts as the dynamic one
@@ -214,7 +217,7 @@ def _kwh_price(component: object) -> float | None:
     return None
 
 
-def parse_slots(payload: object, component: str) -> list[dict]:
+def parse_slots(payload: object, component: str) -> list[dict[str, Any]]:
     """The answer's periods that carry a price for `component`, in order:
     `start`, `end` (aware datetimes) and `rp_kwh`. A period that cannot be
     read is left out rather than failing the whole answer. A price may be
@@ -222,7 +225,7 @@ def parse_slots(payload: object, component: str) -> list[dict]:
     prices = payload.get("prices") if isinstance(payload, dict) else None
     if not isinstance(prices, list):
         return []
-    slots: dict[datetime, dict] = {}
+    slots: dict[datetime, dict[str, Any]] = {}
     for item in prices:
         if not isinstance(item, dict):
             continue
@@ -234,7 +237,7 @@ def parse_slots(payload: object, component: str) -> list[dict]:
     return [slots[start] for start in sorted(slots)]
 
 
-def merge_slots(old: list[dict], new: list[dict], now: datetime) -> list[dict]:
+def merge_slots(old: list[dict[str, Any]], new: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
     """The new periods, plus those of the earlier read that have not ended
     yet and are no longer in the answer — one operator switches its answer
     to the next day as soon as that is published."""
@@ -243,7 +246,7 @@ def merge_slots(old: list[dict], new: list[dict], now: datetime) -> list[dict]:
     return [merged[start] for start in sorted(merged)]
 
 
-def slot_at(slots: list[dict], when: datetime) -> dict | None:
+def slot_at(slots: list[dict[str, Any]], when: datetime) -> dict[str, Any] | None:
     """The period in force at `when`, or None when no price is known for it."""
     if not slots:
         return None
@@ -254,18 +257,18 @@ def slot_at(slots: list[dict], when: datetime) -> dict | None:
     return slot if slot["start"] <= when < slot["end"] else None
 
 
-def covered_until(slots: list[dict], now: datetime) -> datetime | None:
+def covered_until(slots: list[dict[str, Any]], now: datetime) -> datetime | None:
     """The end of the unbroken run of periods that starts at `now`."""
     slot = slot_at(slots, now)
     if slot is None:
         return None
-    end = slot["end"]
+    end: datetime = slot["end"]
     while (following := slot_at(slots, end)) is not None:
         end = following["end"]
     return end
 
 
-def next_read_delay(slots: list[dict], now: datetime) -> timedelta:
+def next_read_delay(slots: list[dict[str, Any]], now: datetime) -> timedelta:
     """How long to wait before asking the operator again."""
     until = covered_until(slots, now)
     if until is None:
@@ -277,9 +280,9 @@ def next_read_delay(slots: list[dict], now: datetime) -> timedelta:
     return _REGULAR
 
 
-async def async_fetch_slots(session, url: str, component: str, now: datetime, headers: dict | None = None) -> list[dict]:
+async def async_fetch_slots(session: ClientSession, url: str, component: str, now: datetime, headers: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Read a dynamic product's prices for today and tomorrow."""
-    async with session.get(request_url(url, now), headers=headers, timeout=25) as response:
+    async with session.get(request_url(url, now), headers=headers, timeout=ClientTimeout(total=25)) as response:
         response.raise_for_status()
         payload = await response.json(content_type=None)
     return parse_slots(payload, component)

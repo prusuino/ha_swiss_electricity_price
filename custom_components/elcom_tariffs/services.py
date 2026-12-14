@@ -12,18 +12,22 @@ they work for automatic and manual entries alike.
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import Any
 
-import voluptuous as vol
-
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
+try:  # Home Assistant 2026.10 and newer validate with probatio
+    import probatio as vol
+except ImportError:  # pragma: no cover - older Home Assistant
+    import voluptuous as vol  # type: ignore[no-redef]
+
 from .const import DOMAIN
 from .localization import tariff_level_text
-from .price_schedule import entry_price_at, hour_mean, hourly_slots, is_dynamic_price, next_change
+from .price_schedule import PriceAt, entry_price_at, hour_mean, hourly_slots, is_dynamic_price, next_change
 
 SERVICE_GET_PRICE = "get_price"
 SERVICE_GET_PRICE_SCHEDULE = "get_price_schedule"
@@ -61,7 +65,7 @@ def _local(value: datetime | None, default: datetime) -> datetime:
     return dt_util.as_local(value)
 
 
-def _price_function(hass: HomeAssistant, entry_id: str):
+def _price_function(hass: HomeAssistant, entry_id: str) -> tuple[ConfigEntry, PriceAt, list[dict[str, Any]]]:
     """The configured entry's price-over-time function and its products,
     or a readable error when the entry is unknown, not loaded or has no
     usable tariff selection."""
@@ -126,7 +130,7 @@ async def _get_price_schedule(call: ServiceCall) -> ServiceResponse:
     for slot in slots:
         slot["tariff_level_key"] = price_at(datetime.fromisoformat(slot["start"]))[1]
     values = [s["value"] for s in slots if s["value"] is not None]
-    response: dict = {
+    response: dict[str, Any] = {
         "entry": entry.title,
         "start": start.isoformat(),
         "end": end.isoformat(),

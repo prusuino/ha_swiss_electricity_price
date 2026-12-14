@@ -73,7 +73,8 @@ class _OptionNumber(NumberEntity):
 
     @property
     def native_value(self) -> float:
-        return self._entry.options.get(self._option_key, self._default)
+        value: float = self._entry.options.get(self._option_key, self._default)
+        return value
 
     async def async_set_native_value(self, value: float) -> None:
         new_options = {**self._entry.options, self._option_key: value}

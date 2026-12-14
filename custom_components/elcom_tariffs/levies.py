@@ -32,6 +32,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 
@@ -50,17 +51,17 @@ from .const import (
 from .coordinator import current_rate
 
 
-def level_rp(product: dict, key: str | None) -> float:
+def level_rp(product: dict[str, Any], key: str | None) -> float:
     """A parsed product's high or low rate (`high_rp_kwh` / `low_rp_kwh`);
     a flat product has only its one rate, which serves for both."""
-    value = product.get(key) if key else None
+    value: float | None = product.get(key) if key else None
     if value is not None:
         return value
     windows = product.get("windows") or []
     return windows[0]["rp_kwh"] if windows else 0.0
 
 
-def rate_at(product: dict, when: datetime | None, level_key: str | None) -> float:
+def rate_at(product: dict[str, Any], when: datetime | None, level_key: str | None) -> float:
     """A parsed product's rate at a moment, or at a tariff level when no
     moment is given (the fixed high/low reference prices)."""
     if when is not None:
@@ -80,7 +81,7 @@ class Levies:
     # the data carries. A chosen levy the file no longer has is left out —
     # the price is then too low rather than unavailable, and the repair
     # issue for a vanished selection names it (see coordinator.py).
-    cantonal: tuple[tuple[str, dict, bool], ...] = ()
+    cantonal: tuple[tuple[str, dict[str, Any], bool], ...] = ()
     # The part of the municipal levy billed without VAT, as the customer
     # set it. It only moves that part past the VAT, the levy itself stays
     # the operator's figure.
@@ -123,7 +124,7 @@ class Levies:
         subtotal = energy_rp + grid_rp + municipal_taxed + self.national_rp + taxed
         return subtotal * self.factor + municipal_exempt + exempt + self.exempt_rp
 
-    def total_chf(self, energy_rp: float, grid_rp: float, municipality_rp: float = 0.0, **kwargs) -> float:
+    def total_chf(self, energy_rp: float, grid_rp: float, municipality_rp: float = 0.0, **kwargs: Any) -> float:
         """The combined price in CHF/kWh, rounded as the sensors show it."""
         return round(self.total_rp(energy_rp, grid_rp, municipality_rp, **kwargs) / 100, 5)
 
@@ -134,7 +135,7 @@ class Levies:
         municipality_rp: float = 0.0,
         when: datetime | None = None,
         level_key: str | None = None,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """Every component of the price, for the `calculation` text and
         the per-component attributes of the combined-price sensors."""
         taxed, exempt = self.cantonal_rp(when, level_key)
@@ -162,7 +163,7 @@ class Levies:
             "final_chf": final / 100,
         }
 
-    def attributes(self) -> dict:
+    def attributes(self) -> dict[str, Any]:
         """The levy settings as sensor attributes."""
         return {
             "national_levies_rp_kwh": self.national_rp,
@@ -174,7 +175,7 @@ class Levies:
         }
 
 
-def entry_levies(entry: ConfigEntry, data: dict | None, cantonal_source: dict | None = None) -> Levies:
+def entry_levies(entry: ConfigEntry, data: dict[str, Any] | None, cantonal_source: dict[str, Any] | None = None) -> Levies:
     """The entry's levies: the adjustable figures from its options and the
     chosen cantonal levies from the fetched data (`cantonal_source`, when
     given, supplies the cantonal section instead — the next period's)."""

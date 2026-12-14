@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime
+from typing import Any
 from urllib.parse import urlsplit
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
@@ -133,7 +135,7 @@ async def async_setup_entry(
     # rather than being removed from the registry — one published file
     # missing a product is no proof it is gone for good, and removing the
     # entity would throw away the user's renames, areas and customizations.
-    known: set[tuple] = set()
+    known: set[tuple[str, ...] | str] = set()
     slugs = _SlugBook()
 
     @callback
@@ -221,8 +223,9 @@ class ElcomTariffSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity)
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_{category}_{slug}"
 
-    def _data(self) -> dict:
-        return (self.coordinator.data or {}).get(self._category, {}).get(self._name_key, {})
+    def _data(self) -> dict[str, Any]:
+        product: dict[str, Any] = (self.coordinator.data or {}).get(self._category, {}).get(self._name_key, {})
+        return product
 
     @property
     def available(self) -> bool:
@@ -230,17 +233,17 @@ class ElcomTariffSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity)
         return super().available and bool(self._data())
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         rp, _ = current_rate(self._data(), dt_util.now())
         return round(rp / 100, 5) if rp is not None else None
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         d = self._data()
         if not d:
             return {}
         _, level = current_rate(d, dt_util.now())
-        attributes = {
+        attributes: dict[str, Any] = {
             "current_level": tariff_level_text(level, self._hass_ref),
             "base_price_chf_month": d.get("base_price_chf_month"),
             "customer_type": d.get("customer_type"),
@@ -283,20 +286,21 @@ class ElcomTariffLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEn
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_{category}_{slug}_{suffix}"
 
-    def _data(self) -> dict:
-        return (self.coordinator.data or {}).get(self._category, {}).get(self._name_key, {})
+    def _data(self) -> dict[str, Any]:
+        product: dict[str, Any] = (self.coordinator.data or {}).get(self._category, {}).get(self._name_key, {})
+        return product
 
     @property
     def available(self) -> bool:
         return super().available and bool(self._data())
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         rp = self._data().get(self._level_key)
         return round(rp / 100, 5) if rp is not None else None
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         d = self._data()
         if not d:
             return {}
@@ -333,8 +337,9 @@ class ElcomBaseFeeSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_{category}_{slug}_base_fee"
 
-    def _data(self) -> dict:
-        return (self.coordinator.data or {}).get(self._category, {}).get(self._name_key, {})
+    def _data(self) -> dict[str, Any]:
+        product: dict[str, Any] = (self.coordinator.data or {}).get(self._category, {}).get(self._name_key, {})
+        return product
 
     @property
     def available(self) -> bool:
@@ -345,11 +350,11 @@ class ElcomBaseFeeSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity
         return _fee_unit(self._data().get("base_price_unit"))
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         return self._data().get("base_price_chf_month")
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         d = self._data()
         if not d:
             return {}
@@ -361,17 +366,17 @@ class ElcomBaseFeeSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity
         }
 
 
-def _diagnostic_filename(data: dict) -> str | None:
+def _diagnostic_filename(data: dict[str, Any]) -> str | None:
     tariff_url = data.get("tariff_url")
     return tariff_url.rsplit("/", 1)[-1] if tariff_url else None
 
 
-def _diagnostic_host(data: dict) -> str | None:
+def _diagnostic_host(data: dict[str, Any]) -> str | None:
     tariff_url = data.get("tariff_url")
     return urlsplit(tariff_url).netloc if tariff_url else None
 
 
-def _diagnostic_path(data: dict) -> str | None:
+def _diagnostic_path(data: dict[str, Any]) -> str | None:
     """Directory portion of the resolved URL, without the filename (which
     has its own sensor) — split out from the host so neither line runs too
     long to fit the diagnostics card."""
@@ -383,7 +388,7 @@ def _diagnostic_path(data: dict) -> str | None:
     return directory or "/"
 
 
-def _diagnostic_tariff_year(data: dict) -> str | None:
+def _diagnostic_tariff_year(data: dict[str, Any]) -> str | None:
     """The tariff data's own validity year (from its startDate), falling
     back to a year found in the file name only when the data carries no
     startDate. Operators commonly publish next year's tariffs months in
@@ -428,15 +433,15 @@ class ElcomDiagnosticHostSensor(_ElcomDiagnosticSensorBase):
     for copy-pasting."""
 
 
-    def __init__(self, hass, coordinator, entry, prefix):
+    def __init__(self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str) -> None:
         super().__init__(hass, coordinator, entry, prefix, "host")
 
     @property
-    def native_value(self):
+    def native_value(self) -> str | None:
         return _diagnostic_host(self.coordinator.data or {})
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         data = self.coordinator.data or {}
         return {
             "tariff_file_url": data.get("tariff_url"),
@@ -452,11 +457,11 @@ class ElcomDiagnosticPathSensor(_ElcomDiagnosticSensorBase):
     _attr_entity_registry_enabled_default = False
 
 
-    def __init__(self, hass, coordinator, entry, prefix):
+    def __init__(self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str) -> None:
         super().__init__(hass, coordinator, entry, prefix, "path")
 
     @property
-    def native_value(self):
+    def native_value(self) -> str | None:
         return _diagnostic_path(self.coordinator.data or {})
 
 
@@ -468,11 +473,11 @@ class ElcomDiagnosticFilenameSensor(_ElcomDiagnosticSensorBase):
     _attr_entity_registry_enabled_default = False
 
 
-    def __init__(self, hass, coordinator, entry, prefix):
+    def __init__(self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str) -> None:
         super().__init__(hass, coordinator, entry, prefix, "filename")
 
     @property
-    def native_value(self):
+    def native_value(self) -> str | None:
         return _diagnostic_filename(self.coordinator.data or {})
 
 
@@ -484,15 +489,15 @@ class ElcomDiagnosticYearSensor(_ElcomDiagnosticSensorBase):
     itself has no startDate."""
 
 
-    def __init__(self, hass, coordinator, entry, prefix):
+    def __init__(self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str) -> None:
         super().__init__(hass, coordinator, entry, prefix, "year")
 
     @property
-    def native_value(self):
+    def native_value(self) -> str | None:
         return _diagnostic_tariff_year(self.coordinator.data or {})
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         data = self.coordinator.data or {}
         valid_to = data.get("tariff_valid_to")
         return {"valid_to": valid_to} if valid_to else {}
@@ -503,11 +508,11 @@ class ElcomDiagnosticLastCheckedSensor(_ElcomDiagnosticSensorBase):
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
 
-    def __init__(self, hass, coordinator, entry, prefix):
+    def __init__(self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str) -> None:
         super().__init__(hass, coordinator, entry, prefix, "last_checked")
 
     @property
-    def native_value(self):
+    def native_value(self) -> datetime | None:
         last_checked = (self.coordinator.data or {}).get("last_checked")
         return dt_util.parse_datetime(last_checked) if last_checked else None
 
@@ -529,21 +534,22 @@ class ElcomTariffStatusSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_tariff_level"
 
-    def _energy(self) -> dict:
+    def _energy(self) -> dict[str, Any]:
         data = self.coordinator.data or {}
-        return data.get("energy", {}).get(self._entry.data[CONF_ENERGY_PRODUCT], {})
+        product: dict[str, Any] = data.get("energy", {}).get(self._entry.data[CONF_ENERGY_PRODUCT], {})
+        return product
 
     @property
     def available(self) -> bool:
         return super().available and bool(self._energy())
 
     @property
-    def native_value(self):
+    def native_value(self) -> str | None:
         _, level = current_rate(self._energy(), dt_util.now())
         return tariff_level_text(level, self._hass_ref)
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         d = self._energy()
         if not d:
             return {}
@@ -571,8 +577,9 @@ class ElcomMeteringSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntit
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_metering_{slug}"
 
-    def _data(self) -> dict:
-        return (self.coordinator.data or {}).get("metering", {}).get(self._name_key, {})
+    def _data(self) -> dict[str, Any]:
+        product: dict[str, Any] = (self.coordinator.data or {}).get("metering", {}).get(self._name_key, {})
+        return product
 
     @property
     def available(self) -> bool:
@@ -583,11 +590,11 @@ class ElcomMeteringSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntit
         return _fee_unit(self._data().get("unit"))
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         return self._data().get("price_chf")
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         d = self._data()
         if not d:
             return {}
@@ -621,19 +628,20 @@ class ElcomMunicipalityLevySensor(CoordinatorEntity[ElcomTariffCoordinator], Sen
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_municipality_levy_{slug}"
 
-    def _data(self) -> dict:
-        return (self.coordinator.data or {}).get("municipalities", {}).get(self._name_key, {})
+    def _data(self) -> dict[str, Any]:
+        product: dict[str, Any] = (self.coordinator.data or {}).get("municipalities", {}).get(self._name_key, {})
+        return product
 
     @property
     def available(self) -> bool:
         return super().available and bool(self._data())
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         return self._data().get("rp_kwh")
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         d = self._data()
         if not d:
             return {}
@@ -677,15 +685,16 @@ class ElcomCantonalLevySensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_cantonal_levy_{slug}"
 
-    def _data(self) -> dict:
-        return (self.coordinator.data or {}).get("cantonal", {}).get(self._name_key, {})
+    def _data(self) -> dict[str, Any]:
+        product: dict[str, Any] = (self.coordinator.data or {}).get("cantonal", {}).get(self._name_key, {})
+        return product
 
     @property
     def available(self) -> bool:
         return super().available and bool(self._data())
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         d = self._data()
         if not d:
             return None
@@ -693,7 +702,7 @@ class ElcomCantonalLevySensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         return rp
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         d = self._data()
         if not d:
             return {}
@@ -714,8 +723,8 @@ class ElcomCantonalLevySensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
 
 
 def _calculation_attributes(
-    hass: HomeAssistant, levies: Levies, b: dict, *, energy_product: str, grid_product: str, municipality: str
-) -> dict:
+    hass: HomeAssistant, levies: Levies, b: dict[str, Any], *, energy_product: str, grid_product: str, municipality: str
+) -> dict[str, Any]:
     """The `calculation` text and the per-component attributes shared by
     the combined-price sensors, from a `Levies.breakdown()`. The cantonal
     and VAT-exempt parts appear in the text only when they are non-zero,
@@ -749,7 +758,7 @@ def _calculation_attributes(
     }
 
 
-def _standard_attributes(components: dict, now) -> dict:
+def _standard_attributes(components: dict[str, Any], now: datetime) -> dict[str, Any]:
     """`standard_tariff_in_force` for the combined price of an entry on a
     dynamic product whose operator says what applies while its prices are
     missing: the names of the standard products the price is worked out
@@ -762,7 +771,7 @@ def _standard_attributes(components: dict, now) -> dict:
     return {"standard_tariff_in_force": [standard["name"] for standard in in_force if standard]}
 
 
-def _calculation_components(coordinator: ElcomTariffCoordinator, entry: ConfigEntry) -> dict | None:
+def _calculation_components(coordinator: ElcomTariffCoordinator, entry: ConfigEntry) -> dict[str, Any] | None:
     data = coordinator.data or {}
     municipality = entry.data.get(CONF_MUNICIPALITY, "")
     energy = data.get("energy", {}).get(entry.data[CONF_ENERGY_PRODUCT])
@@ -804,7 +813,7 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
     def _levies(self) -> Levies:
         return entry_levies(self._entry, self.coordinator.data)
 
-    def _components(self) -> dict | None:
+    def _components(self) -> dict[str, Any] | None:
         return _calculation_components(self.coordinator, self._entry)
 
     @property
@@ -813,7 +822,7 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         return super().available and self._components() is not None
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         c = self._components()
         if not c:
             return None
@@ -825,7 +834,7 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         return self._levies().total_chf(energy_rp, grid_rp, c["municipality"]["rp_kwh"] or 0, when=now)
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         c = self._components()
         if not c:
             return {}
@@ -893,7 +902,7 @@ class ElcomPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEnt
     def _levies(self) -> Levies:
         return entry_levies(self._entry, self.coordinator.data)
 
-    def _components(self) -> dict | None:
+    def _components(self) -> dict[str, Any] | None:
         return _calculation_components(self.coordinator, self._entry)
 
     def _key(self) -> str:
@@ -904,7 +913,7 @@ class ElcomPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEnt
         return super().available and self._components() is not None
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         c = self._components()
         if not c:
             return None
@@ -915,7 +924,7 @@ class ElcomPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEnt
         return self._levies().total_chf(energy_rp, grid_rp, c["municipality"]["rp_kwh"] or 0, level_key=self._key())
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         c = self._components()
         if not c:
             return {}
@@ -957,7 +966,7 @@ class ElcomPriceExtremeSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_{key}"
 
-    def _extreme(self) -> dict | None:
+    def _extreme(self) -> dict[str, Any] | None:
         c = _calculation_components(self.coordinator, self._entry)
         if not c:
             return None
@@ -970,12 +979,12 @@ class ElcomPriceExtremeSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         return super().available and _calculation_components(self.coordinator, self._entry) is not None
 
     @property
-    def native_value(self):
+    def native_value(self) -> datetime | None:
         extreme = self._extreme()
         return extreme["start"] if extreme else None
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         extreme = self._extreme()
         if not extreme:
             return {}
@@ -1006,7 +1015,7 @@ class ElcomNextPeriodPriceSensor(CoordinatorEntity[ElcomTariffCoordinator], Sens
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"sensor.{prefix}_price_next_period"
 
-    def _components(self) -> dict | None:
+    def _components(self) -> dict[str, Any] | None:
         """Next period's energy/grid product and municipal levy (next
         period's own levy when it publishes one, else today's), and the
         levies with the next period's cantonal section (today's when the
@@ -1041,23 +1050,24 @@ class ElcomNextPeriodPriceSensor(CoordinatorEntity[ElcomTariffCoordinator], Sens
         return super().available and self._components() is not None
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         c = self._components()
         if not c:
             return None
         now = dt_util.now()
-        return c["levies"].total_chf(
+        levies: Levies = c["levies"]
+        return levies.total_chf(
             current_rate(c["energy"], now)[0] or 0, current_rate(c["grid"], now)[0] or 0, c["municipality_rp"], when=now
         )
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         c = self._components()
         if not c:
             return {}
         current = _calculation_components(self.coordinator, self._entry)
         current_levies = entry_levies(self._entry, self.coordinator.data)
-        attrs = {
+        attrs: dict[str, Any] = {
             "valid_from": c["valid_from"],
             "energy_product": self._entry.data.get(CONF_ENERGY_PRODUCT),
             "grid_product": self._entry.data.get(CONF_GRID_PRODUCT),
@@ -1118,12 +1128,12 @@ class ElcomManualTariffLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], Se
         self.entity_id = f"sensor.{prefix}_tariff_level"
 
     @property
-    def native_value(self):
+    def native_value(self) -> str | None:
         _, level = current_rate(self.coordinator.data or {}, dt_util.now())
         return tariff_level_text(level, self._hass_ref)
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         d = self.coordinator.data or {}
         if not d:
             return {}
@@ -1156,14 +1166,14 @@ class ElcomManualPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], S
         return entry_levies(self._entry, self.coordinator.data)
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         rp, _ = current_rate(self.coordinator.data or {}, dt_util.now())
         if rp is None:
             return None
         return self._levies().total_chf(rp, 0.0)
 
     @property
-    def extra_state_attributes(self):
+    def extra_state_attributes(self) -> dict[str, Any]:
         now = dt_util.now()
         rp, level = current_rate(self.coordinator.data or {}, now)
         if rp is None:
@@ -1202,7 +1212,7 @@ class ElcomManualPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], Sen
         self.entity_id = f"sensor.{prefix}_price_{level}"
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         key = "high_rp_kwh" if self._level == "high" else "low_rp_kwh"
         rp = (self.coordinator.data or {}).get(key)
         if rp is None:
@@ -1226,5 +1236,5 @@ class ElcomManualGridFeeSensor(CoordinatorEntity[ElcomTariffCoordinator], Sensor
         self.entity_id = f"sensor.{prefix}_base_fee"
 
     @property
-    def native_value(self):
+    def native_value(self) -> float | None:
         return (self.coordinator.data or {}).get("grid_fee_chf_month")

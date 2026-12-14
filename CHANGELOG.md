@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.1 — 2026-12-14
+
+- **Quality scale: Platinum.** The whole code is typed and checked by mypy in strict mode on every push (the last open rule, `strict-typing`). Nothing changes in what the integration does: entities, ids, attributes and settings are as before.
+- **Setup: a dynamic product without an address is refused on purpose.** A product the tariff file marks as dynamic and gives rates of its own, but for which it names no usable address for the prices, was turned down only because the attempt to read from nowhere failed. The dialog now says so directly, with the same message as before (*dynamic prices unavailable*), and no request is made.
+
 ## 1.17.0 — 2026-12-14
 
 - **New: the part of the municipal levy that is billed without VAT** (#11). Some municipalities put a tax and a fee into the one levy the operator publishes; the tax is billed without VAT, and the tariff file does not tell the two apart. `number.elcom_<operator>_<id>_municipal_levy_vat_exempt` (Rp/kWh, default 0, also in the Configure dialog) takes that part out of the sum VAT is charged on and adds it back after it. The levy itself stays the operator's figure, and an entry that leaves the number at 0 is calculated exactly as before. The `calculation` attribute shows the split, and the combined price sensors gain the attribute `municipal_levy_vat_exempt_rp_kwh`.

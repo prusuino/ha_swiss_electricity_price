@@ -21,10 +21,13 @@ the published prices end.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_ENERGY_PRODUCT, CONF_GRID_PRODUCT, CONF_MANUAL_HIGH_RP, CONF_MUNICIPALITY
@@ -42,7 +45,7 @@ PriceAt = Callable[[datetime], tuple[float | None, str | None]]
 _CHANGE_HORIZON = timedelta(days=400)
 
 
-def combined_price_at(energy: dict, grid: dict, municipality_rp: float, levies: Levies) -> PriceAt:
+def combined_price_at(energy: dict[str, Any], grid: dict[str, Any], municipality_rp: float, levies: Levies) -> PriceAt:
     """The automatic entry's combined price (energy + grid rate active at
     the moment, municipality levy, the levies and VAT) as a function of
     time — the same arithmetic as the combined-price sensor's state. The
@@ -60,7 +63,7 @@ def combined_price_at(energy: dict, grid: dict, municipality_rp: float, levies: 
     return price_at
 
 
-def is_dynamic_price(products: list[dict]) -> bool:
+def is_dynamic_price(products: list[dict[str, Any]]) -> bool:
     """True when one of the products behind a price is a dynamic one."""
     return any(product.get("dynamic") for product in products)
 
@@ -72,15 +75,15 @@ def hour_mean(price_at: PriceAt) -> PriceAt:
     def mean_at(when: datetime) -> tuple[float | None, str | None]:
         start = when.replace(minute=0, second=0, microsecond=0)
         quarters = [price_at(start + QUARTER * index) for index in range(4)]
-        values = [value for value, _level in quarters]
-        if any(value is None for value in values):
+        values = [value for value, _level in quarters if value is not None]
+        if len(values) < len(quarters):
             return None, quarters[0][1]
         return round(sum(values) / 4, 5), quarters[0][1]
 
     return mean_at
 
 
-def manual_price_at(data: dict, levies: Levies) -> PriceAt:
+def manual_price_at(data: dict[str, Any], levies: Levies) -> PriceAt:
     """The manual entry's combined price (entered rate + levies, VAT) as a
     function of time."""
 
@@ -93,7 +96,7 @@ def manual_price_at(data: dict, levies: Levies) -> PriceAt:
     return price_at
 
 
-def level_at(product: dict) -> Callable[[datetime], str | None]:
+def level_at(product: dict[str, Any]) -> Callable[[datetime], str | None]:
     """The product's canonical tariff-level key as a function of time."""
 
     def _level_at(when: datetime) -> str | None:
@@ -102,7 +105,7 @@ def level_at(product: dict) -> Callable[[datetime], str | None]:
     return _level_at
 
 
-def localized(attributes: dict, hass: HomeAssistant) -> dict:
+def localized(attributes: dict[str, Any], hass: HomeAssistant) -> dict[str, Any]:
     """Replace the canonical `next_level_key` by the translated `next_level`
     shown to the user, like the `tariff_level` attribute."""
     attributes = dict(attributes)
@@ -110,7 +113,7 @@ def localized(attributes: dict, hass: HomeAssistant) -> dict:
     return attributes
 
 
-def entry_price_at(coordinator, entry) -> tuple[PriceAt, list[dict]] | None:
+def entry_price_at(coordinator: DataUpdateCoordinator[dict[str, Any]], entry: ConfigEntry) -> tuple[PriceAt, list[dict[str, Any]]] | None:
     """The configured entry's combined price function plus the products
     whose windows mark its boundaries — automatic or manual entry alike.
     None while the configured products (or the chosen municipality, in a
@@ -129,7 +132,7 @@ def entry_price_at(coordinator, entry) -> tuple[PriceAt, list[dict]] | None:
     return combined_price_at(energy, grid, levy.get("rp_kwh") or 0.0, levies), [energy, grid]
 
 
-def entry_level_product(coordinator, entry) -> dict | None:
+def entry_level_product(coordinator: DataUpdateCoordinator[dict[str, Any]], entry: ConfigEntry) -> dict[str, Any] | None:
     """The product whose windows define the tariff level: the configured
     energy product, or the manual entry's own windows."""
     data = coordinator.data or {}
@@ -138,7 +141,7 @@ def entry_level_product(coordinator, entry) -> dict | None:
     return data.get("energy", {}).get(entry.data.get(CONF_ENERGY_PRODUCT)) or None
 
 
-def level_segments(level_at: Callable[[datetime], str | None], products: list[dict], start: datetime, end: datetime):
+def level_segments(level_at: Callable[[datetime], str | None], products: list[dict[str, Any]], start: datetime, end: datetime) -> Iterator[tuple[datetime, datetime, str | None]]:
     """Yields (start, end, level key) stretches of constant tariff level,
     beginning with the stretch in force at `start` (with its true start,
     found by walking forward from a week earlier — time-of-use schedules
@@ -156,7 +159,7 @@ def level_segments(level_at: Callable[[datetime], str | None], products: list[di
         level = level_at(t)
 
 
-def segment_containing(level_at: Callable[[datetime], str | None], products: list[dict], moment: datetime) -> tuple[datetime, datetime, str | None] | None:
+def segment_containing(level_at: Callable[[datetime], str | None], products: list[dict[str, Any]], moment: datetime) -> tuple[datetime, datetime, str | None] | None:
     """The stretch of constant tariff level around `moment`, or None for a
     flat tariff."""
     for seg_start, seg_end, level in level_segments(level_at, products, moment, moment):
@@ -167,7 +170,7 @@ def segment_containing(level_at: Callable[[datetime], str | None], products: lis
 
 def hourly_slots(
     price_at: PriceAt, start: datetime, end: datetime, step: timedelta = timedelta(hours=1), known_only: bool = False
-) -> list[dict]:
+) -> list[dict[str, Any]]:
     """One entry per clock hour (or per `step`) from `start` (inclusive)
     to `end` (exclusive), each holding the price in force at the start of
     that stretch. Stepping in UTC keeps the slots right across a DST
@@ -175,7 +178,7 @@ def hourly_slots(
     local. With `known_only`, stretches without a price are left out — a
     dynamic price is not known beyond what the operator has published."""
     tz = start.tzinfo
-    slots: list[dict] = []
+    slots: list[dict[str, Any]] = []
     t = start.astimezone(timezone.utc)
     end_utc = end.astimezone(timezone.utc)
     while t < end_utc:
@@ -187,7 +190,7 @@ def hourly_slots(
     return slots
 
 
-def extreme_of_day(price_at: PriceAt, now: datetime, lowest: bool) -> dict | None:
+def extreme_of_day(price_at: PriceAt, now: datetime, lowest: bool) -> dict[str, Any] | None:
     """The stretch of today with the lowest (or highest) price by the
     quarter-hour: `start`, `end` (aware datetimes) and `value`. The first
     one where the price is reached more than once; it lasts as long as
@@ -209,7 +212,7 @@ def extreme_of_day(price_at: PriceAt, now: datetime, lowest: bool) -> dict | Non
     }
 
 
-def next_change(value_at: Callable[[datetime], object], products: list[dict], now: datetime) -> datetime | None:
+def next_change(value_at: Callable[[datetime], object], products: list[dict[str, Any]], now: datetime) -> datetime | None:
     """The first window boundary after `now` at which `value_at` returns
     something other than it does now, or None when it never does within
     the horizon (flat tariff). Boundaries come from the products' windows
@@ -225,7 +228,7 @@ def next_change(value_at: Callable[[datetime], object], products: list[dict], no
     return None
 
 
-def schedule_attributes(price_at: PriceAt, products: list[dict], now: datetime) -> dict:
+def schedule_attributes(price_at: PriceAt, products: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
     """The attributes shared by the combined-price sensors: today's and
     tomorrow's hourly curve, today's extremes and average, the price one
     hour from now, and the next price change (moment, price, level key —
@@ -254,7 +257,7 @@ def schedule_attributes(price_at: PriceAt, products: list[dict], now: datetime) 
     }
 
 
-def level_change_attributes(level_at: Callable[[datetime], str | None], products: list[dict], now: datetime) -> dict:
+def level_change_attributes(level_at: Callable[[datetime], str | None], products: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
     """`next_change` / `next_level_key` for the tariff-level entities: the
     next moment the level itself changes (the caller translates the key).
     A dynamic product has one level only; the end of its published prices
