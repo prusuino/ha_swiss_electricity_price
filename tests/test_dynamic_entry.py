@@ -14,6 +14,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.elcom_tariffs.const import (
@@ -216,6 +217,61 @@ async def test_without_an_answer_there_is_no_price_and_it_is_said_once(hass: Hom
     assert caplog.text.count("dynamic prices are being read again") == 1
 
 
+def standard_rule_for_the_sample(grid: str = "Doppel Netz"):
+    """The sample operator gets a rule like the one EKZ states in its tariff sheet."""
+    return patch.dict(
+        "custom_components.elcom_tariffs.dynamic_prices._STANDARD_RULES",
+        {"example.invalid/api/v1/tariffs": {"hour": 20, "grid": grid, "electricity": "Green Energie"}},
+    )
+
+
+async def test_while_the_prices_are_missing_the_operators_standard_tariff_applies(hass: HomeAssistant, wednesday_morning, dynamic_host) -> None:
+    dynamic_host.answers[GRID_URL] = TimeoutError("no answer")
+    with standard_rule_for_the_sample():
+        await setup_entry(hass, dynamic_grid_entry())
+        # energy 12 + the standard grid product's high rate 10 + levy 0.5 + national 1.5 = 24 Rp, x 1.081
+        assert value_of(hass, PRICE) == 0.25944
+        assert value_of(hass, GRID_RATE) == 0.10
+        assert state_of(hass, PRICE).attributes["standard_tariff_in_force"] == ["Doppel Netz"]
+        assert state_of(hass, GRID_RATE).attributes["standard_tariff_in_force"] == "Doppel Netz"
+        assert state_of(hass, PRICE).attributes["grid_product"] == "Netz dynamisch"  # the entry's product stays named
+
+        dynamic_host.answers[GRID_URL] = published(TODAY, grid=rising)
+        await travel(hass, wednesday_morning, "2026-11-18 10:21:02+01:00")
+        assert value_of(hass, PRICE) == 0.24971  # the published price of 10:15-10:30 again
+        assert state_of(hass, PRICE).attributes["standard_tariff_in_force"] == []
+        assert state_of(hass, GRID_RATE).attributes["standard_tariff_in_force"] is None
+
+
+async def test_tomorrow_counts_as_missing_only_from_the_operators_hour(hass: HomeAssistant, wednesday_morning, dynamic_host) -> None:
+    with standard_rule_for_the_sample():
+        await setup_entry(hass, dynamic_grid_entry())  # today is published, tomorrow is not
+        assert len(state_of(hass, PRICE).attributes["raw_today"]) == 96
+        assert state_of(hass, PRICE).attributes["raw_tomorrow"] == []  # not out yet, and not yet missing
+
+        await travel(hass, wednesday_morning, "2026-11-18 19:30:00+01:00")
+        assert state_of(hass, PRICE).attributes["raw_tomorrow"] == []
+
+        # asked again after 20:00 and still nothing for tomorrow: the standard tariff applies to it
+        await travel(hass, wednesday_morning, "2026-11-18 21:05:00+01:00")
+        tomorrow = state_of(hass, PRICE).attributes["raw_tomorrow"]
+        assert len(tomorrow) == 96
+        assert tomorrow[40]["value"] == 0.25944  # 10:00, as above
+        assert state_of(hass, PRICE).attributes["standard_tariff_in_force"] == []  # today's prices are the published ones
+
+        dynamic_host.answers[GRID_URL] = {"prices": published(TODAY, grid=rising)["prices"] + published(TOMORROW, grid=rising)["prices"]}
+        await travel(hass, wednesday_morning, "2026-11-18 22:10:00+01:00")
+        assert state_of(hass, PRICE).attributes["raw_tomorrow"][40]["value"] == 0.24863  # published after all
+
+
+async def test_a_standard_product_the_file_does_not_hold_leaves_the_price_unknown(hass: HomeAssistant, wednesday_morning, dynamic_host) -> None:
+    dynamic_host.answers[GRID_URL] = TimeoutError("no answer")
+    with standard_rule_for_the_sample(grid="Netz Standard 400"):
+        await setup_entry(hass, dynamic_grid_entry())
+        assert state_of(hass, PRICE).state == STATE_UNKNOWN
+        assert "standard_tariff_in_force" not in state_of(hass, PRICE).attributes
+
+
 async def test_an_answer_without_the_products_component_is_no_price(hass: HomeAssistant, wednesday_morning, dynamic_host, caplog) -> None:
     dynamic_host.answers[GRID_URL] = published(TODAY, feed_in=rising)  # as one operator answers for its dynamic grid product
     await setup_entry(hass, dynamic_grid_entry())
@@ -236,6 +292,34 @@ async def test_energy_and_grid_can_both_be_dynamic(hass: HomeAssistant, wednesda
     registry = er.async_get(hass)
     assert registry.async_get(f"binary_sensor.{PREFIX}_high_tariff") is None
     assert registry.async_get(f"calendar.{PREFIX}_tariff") is None
+
+
+LOWEST = f"sensor.{PREFIX}_price_lowest_start"
+HIGHEST = f"sensor.{PREFIX}_price_highest_start"
+
+
+async def test_when_the_price_of_the_day_is_lowest_and_highest(hass: HomeAssistant, wednesday_morning, dynamic_host) -> None:
+    await setup_entry(hass, dynamic_grid_entry())
+    curve = state_of(hass, PRICE).attributes["raw_today"]
+    low, high = min(curve, key=lambda slot: slot["value"]), max(curve, key=lambda slot: slot["value"])
+    lowest, highest = state_of(hass, LOWEST), state_of(hass, HIGHEST)
+    # the state is a moment in time, usable as the `at:` of a time trigger
+    assert dt_util.parse_datetime(lowest.state) == dt_util.parse_datetime(low["start"])
+    assert dt_util.parse_datetime(highest.state) == dt_util.parse_datetime(high["start"])
+    assert lowest.attributes["device_class"] == "timestamp"
+    assert lowest.attributes["price"] == low["value"] and lowest.attributes["end"] == low["end"]
+    assert highest.attributes["price"] == high["value"] and highest.attributes["end"] == high["end"]
+    assert lowest.attributes["price"] < highest.attributes["price"]
+
+    # the next day: nothing published for it yet, so nothing to name
+    await travel(hass, wednesday_morning, "2026-11-19 00:00:05+01:00")
+    assert state_of(hass, LOWEST).state == STATE_UNKNOWN
+
+
+async def test_an_entry_on_fixed_rates_has_no_such_sensors(hass: HomeAssistant, wednesday_morning, dynamic_host) -> None:
+    await setup_entry(hass, automatic_entry())
+    assert hass.states.get(LOWEST) is None and hass.states.get(HIGHEST) is None
+    assert er.async_get(hass).async_get(LOWEST) is None
 
 
 async def test_next_years_dynamic_product_is_neither_previewed_nor_announced(hass: HomeAssistant, wednesday_morning, operator_host) -> None:

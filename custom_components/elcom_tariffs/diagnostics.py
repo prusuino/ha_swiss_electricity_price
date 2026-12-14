@@ -30,6 +30,8 @@ def _dynamic_summary(d: dict) -> dict[str, Any]:
         "dynamic_slots": len(slots),
         "dynamic_first": slots[0]["start"].isoformat() if slots else None,
         "dynamic_last": slots[-1]["end"].isoformat() if slots else None,
+        "dynamic_read_at": d["read_at"].isoformat() if d.get("read_at") else None,
+        "dynamic_standard": (d.get("standard") or {}).get("name"),
     }
 
 

@@ -55,6 +55,12 @@
       "price_current": {
         "default": "mdi:cash-multiple"
       },
+      "price_lowest_start": {
+        "default": "mdi:trending-down"
+      },
+      "price_highest_start": {
+        "default": "mdi:trending-up"
+      },
       "price_high": {
         "default": "mdi:cash-multiple"
       },

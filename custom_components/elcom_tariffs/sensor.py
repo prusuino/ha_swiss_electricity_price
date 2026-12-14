@@ -27,7 +27,7 @@ from .const import (
     CONF_MUNICIPALITY,
     DOMAIN,
 )
-from .coordinator import ElcomTariffCoordinator, current_rate
+from .coordinator import ElcomTariffCoordinator, current_rate, standard_in_force
 from .device import device_info, entity_id_prefix
 from .levies import Levies, entry_levies
 from .levies import level_rp as _level_rp
@@ -35,6 +35,7 @@ from .localization import t, tariff_level_text
 from .municipal_levy import levy_attributes, levy_of_entry
 from .price_schedule import (
     combined_price_at,
+    extreme_of_day,
     level_at,
     level_change_attributes,
     localized,
@@ -159,6 +160,19 @@ async def async_setup_entry(
                 if (d.get("base_price_chf_month") or 0) > 0 and (category, name, "base_fee") not in known:
                     known.add((category, name, "base_fee"))
                     new.append(ElcomBaseFeeSensor(hass, coordinator, entry, category, name, prefix, slug))
+        if (
+            "extremes" not in known
+            and entry.data.get(CONF_ENERGY_PRODUCT)
+            and entry.data.get(CONF_GRID_PRODUCT)
+            and any(
+                data.get(category, {}).get(entry.data[key], {}).get("dynamic")
+                for category, key in (("energy", CONF_ENERGY_PRODUCT), ("grid", CONF_GRID_PRODUCT))
+            )
+        ):
+            # An entry on a dynamic product: when today's price is lowest and highest.
+            known.add("extremes")
+            new.append(ElcomPriceExtremeSensor(hass, coordinator, entry, prefix, lowest=True))
+            new.append(ElcomPriceExtremeSensor(hass, coordinator, entry, prefix, lowest=False))
         slugs.claim("metering", list(data.get("metering", {})))
         for name in data.get("metering", {}):
             if ("metering", name) not in known:
@@ -238,6 +252,11 @@ class ElcomTariffSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity)
             slots = d.get("slots") or []
             attributes["dynamic"] = True
             attributes["prices_until"] = slots[-1]["end"].isoformat() if slots else None
+            if d.get("standard"):
+                # Where the operator says what applies while its prices are
+                # missing: the standard product in force right now, if any.
+                standard = standard_in_force(d, dt_util.now())
+                attributes["standard_tariff_in_force"] = standard["name"] if standard else None
         return attributes
 
 
@@ -730,6 +749,19 @@ def _calculation_attributes(
     }
 
 
+def _standard_attributes(components: dict, now) -> dict:
+    """`standard_tariff_in_force` for the combined price of an entry on a
+    dynamic product whose operator says what applies while its prices are
+    missing: the names of the standard products the price is worked out
+    with right now (empty while the published prices are used). Nothing
+    for every other entry."""
+    products = [components["energy"], components["grid"]]
+    if not any(product.get("standard") for product in products):
+        return {}
+    in_force = [standard_in_force(product, now) for product in products]
+    return {"standard_tariff_in_force": [standard["name"] for standard in in_force if standard]}
+
+
 def _calculation_components(coordinator: ElcomTariffCoordinator, entry: ConfigEntry) -> dict | None:
     data = coordinator.data or {}
     municipality = entry.data.get(CONF_MUNICIPALITY, "")
@@ -826,6 +858,7 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
             "tariff_level": tariff_level_text(energy_level, self._hass_ref),
             # None for entries created before 1.5.0 (the choice did not exist yet).
             "grid_includes_national_levies": self._entry.data.get(CONF_GRID_INCLUDES_LEVIES),
+            **_standard_attributes(c, now),
             **localized(
                 schedule_attributes(
                     combined_price_at(c["energy"], c["grid"], municipality_rp, levies),
@@ -900,6 +933,53 @@ class ElcomPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEnt
             grid_product=self._entry.data[CONF_GRID_PRODUCT],
             municipality=self._entry.data.get(CONF_MUNICIPALITY) or c["municipality"].get("product_name", ""),
         )
+
+
+class ElcomPriceExtremeSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity):
+    """When today's combined price is lowest (or highest): the start of
+    that stretch as a moment in time, so that it can be the `at:` of a
+    time trigger. Only for an entry on a dynamic product; its end and the
+    price are attributes. Follows the prices as far as they are published
+    and moves on to the next day at midnight."""
+
+    _attr_has_entity_name = True
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(
+        self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry, prefix: str, lowest: bool
+    ) -> None:
+        super().__init__(coordinator)
+        self._entry = entry
+        self._lowest = lowest
+        key = "price_lowest_start" if lowest else "price_highest_start"
+        self._attr_translation_key = key
+        self._attr_unique_id = f"{entry.entry_id}_{key}"
+        self._attr_device_info = device_info(hass, entry)
+        self.entity_id = f"sensor.{prefix}_{key}"
+
+    def _extreme(self) -> dict | None:
+        c = _calculation_components(self.coordinator, self._entry)
+        if not c:
+            return None
+        levies = entry_levies(self._entry, self.coordinator.data)
+        price_at = combined_price_at(c["energy"], c["grid"], c["municipality"]["rp_kwh"] or 0, levies)
+        return extreme_of_day(price_at, dt_util.now(), self._lowest)
+
+    @property
+    def available(self) -> bool:
+        return super().available and _calculation_components(self.coordinator, self._entry) is not None
+
+    @property
+    def native_value(self):
+        extreme = self._extreme()
+        return extreme["start"] if extreme else None
+
+    @property
+    def extra_state_attributes(self):
+        extreme = self._extreme()
+        if not extreme:
+            return {}
+        return {"end": extreme["end"].isoformat(), "price": extreme["value"]}
 
 
 class ElcomNextPeriodPriceSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity):

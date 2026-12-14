@@ -72,6 +72,9 @@ from .dynamic_prices import (
     next_read_delay,
     shared_address,
     slot_at,
+    standard_applies,
+    standard_product_name,
+    standard_rule,
 )
 from .localization import t
 from .municipal_levy import applied_text, assign_keys, choice_records, is_levy_product, needs_choice, record_labels
@@ -231,11 +234,26 @@ def current_rate(product: dict, now: datetime) -> tuple[float | None, str | None
     is none while that has not been read."""
     if product.get("dynamic"):
         slot = slot_at(product.get("slots") or [], now)
-        return (slot["rp_kwh"], LEVEL_DYNAMIC) if slot else (None, None)
+        if slot:
+            return slot["rp_kwh"], LEVEL_DYNAMIC
+        standard = standard_in_force(product, now)
+        return current_rate(standard["product"], now) if standard else (None, None)
     active = _current_window(product.get("windows", []), now)
     if active is None:
         return None, None
     return active["rp_kwh"], active["level"]
+
+
+def standard_in_force(product: dict, now: datetime) -> dict | None:
+    """For a dynamic product without a published price at `now`: the
+    operator's standard product that applies in its place (`name`,
+    `product`), where the operator has such a rule and its hour has passed
+    (see dynamic_prices.standard_applies). None otherwise, and None while
+    the price of that moment is known."""
+    standard = product.get("standard")
+    if not product.get("dynamic") or not standard or slot_at(product.get("slots") or [], now):
+        return None
+    return standard if standard_applies(now, product.get("read_at"), standard["hour"]) else None
 
 
 def next_switch_time(products: Iterable[dict], now: datetime) -> datetime:
@@ -394,6 +412,23 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         )
         return [product for product in chosen if product and product.get("dynamic")]
 
+    @staticmethod
+    def _standard_product(data: dict, product: dict) -> dict | None:
+        """The operator's standard product that applies while this dynamic
+        product's prices are missing, where the operator has such a rule
+        (see dynamic_prices._STANDARD_RULES) and the file holds the product."""
+        rule = standard_rule(product.get("dynamic_url"))
+        if rule is None:
+            return None
+        component = product["dynamic_component"]
+        group = data.get("energy" if component == "electricity" else "grid", {})
+        own = next((name for name, candidate in group.items() if candidate is product), None)
+        if own is None:
+            return None
+        fixed = [name for name, candidate in group.items() if not candidate.get("dynamic") and candidate.get("windows")]
+        name = standard_product_name(rule, component, own, fixed)
+        return {"name": name, "hour": rule["hour"], "product": group[name]} if name else None
+
     async def _async_read_dynamic(self, data: dict) -> None:
         """Read the quarter-hour prices of the entry's dynamic products
         and hand them to the products. A read that fails keeps what is
@@ -422,6 +457,8 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
                 _LOGGER.info("%s: dynamic prices are being read again from %s", self.config_entry.title, key[0])
             product["slots"] = self._dynamic_store[key]
             product["dynamic_active"] = True
+            product["read_at"] = now
+            product["standard"] = self._standard_product(data, product)
 
     @callback
     def _async_arm_dynamic_timer(self, data: dict) -> None:

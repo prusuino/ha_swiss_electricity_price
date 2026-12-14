@@ -51,6 +51,19 @@ _ANSWERS_FOR = {
     "e-ckw-public-data.de-c1.eu1.cloudhub.io/api/v1/netzinformationen/energie/dynamische-preise": "CKW Netz Home dynamic",
 }
 
+# What an operator's tariff sheet says applies while its dynamic prices are
+# missing, by the address the prices are read at: the standard product of
+# the same type (the start of its name in the tariff file), and the hour of
+# the day before by which the prices of a day have to be there. EKZ, tariff
+# sheets 2027: "Sofern die API von EKZ bis 20.00 Uhr am Vortag nicht
+# verfügbar ist, gilt der Standardtarif."; the standard tariffs are the ones
+# the dynamic ones are balanced against (EKZ Netz 400ST, EKZ Energie
+# Erneuerbar). An operator without an entry here has no such rule that I
+# know of, and its price stays unknown while it is missing.
+_STANDARD_RULES = {
+    "api.tariffs.ekz.ch/v1/tariffs": {"hour": 20, "grid": "EKZ Netz 400ST", "electricity": "EKZ Energie Erneuerbar"},
+}
+
 # How long to wait for the next read: an hour as a rule (the next day's
 # prices appear some time in the afternoon or evening, at an hour that
 # differs per operator), sooner while the present moment has no price, and
@@ -112,6 +125,48 @@ def shared_address(records: list[dict]) -> set[tuple[str, str]]:
         if len(names) > 1:
             shared.update((tariff_type, name) for name in names if name != _ANSWERS_FOR.get(address))
     return shared
+
+
+def standard_rule(url: str | None) -> dict | None:
+    """The rule for the address a dynamic product is read at, or None."""
+    if not url:
+        return None
+    parts = urlsplit(url)
+    return _STANDARD_RULES.get(parts.netloc.lower() + parts.path.rstrip("/"))
+
+
+def _after_code(name: str) -> str:
+    """What follows the product's own name: EKZ appends the parts a grid
+    price includes ("... + SDL, Stromreserve, ..."), and lists a product
+    once per such combination."""
+    return name.partition(" + ")[2].strip()
+
+
+def standard_product_name(rule: dict, component: str, name: str, candidates: list[str]) -> str | None:
+    """Among the operator's products with fixed rates (`candidates`, the
+    same type as the dynamic product `name`), the standard product the
+    rule names — the one that includes the same parts as the dynamic one
+    when there are several. None when it cannot be told."""
+    start = rule.get(component)
+    if not start:
+        return None
+    matching = [c for c in candidates if c == start or c.startswith(start + " ")]
+    same_parts = [c for c in matching if _after_code(c) == _after_code(name)]
+    if len(same_parts) == 1:
+        return same_parts[0]
+    return matching[0] if len(matching) == 1 else None
+
+
+def standard_applies(when: datetime, read_at: datetime | None, hour: int) -> bool:
+    """True when a moment without a published price falls under the
+    standard tariff: the operator has been asked at or after `hour` of the
+    day before (`read_at`, the last time it was asked) and the price is
+    still missing. Before that hour the day's prices may simply not be
+    out yet."""
+    if read_at is None:
+        return False
+    deadline = when.replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1) + timedelta(hours=hour)
+    return read_at >= deadline
 
 
 def request_window(now: datetime) -> tuple[datetime, datetime]:

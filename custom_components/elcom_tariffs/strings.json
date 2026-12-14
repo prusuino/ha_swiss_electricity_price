@@ -148,6 +148,12 @@
       "price_next_period": {
         "name": "Electricity Price Next Tariff Period"
       },
+      "price_lowest_start": {
+        "name": "Lowest Price Today Start"
+      },
+      "price_highest_start": {
+        "name": "Highest Price Today Start"
+      },
       "diagnostics_host": {
         "name": "Diagnostics: Source (Host)"
       },

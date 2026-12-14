@@ -148,6 +148,12 @@
       "price_next_period": {
         "name": "Strompreis nächste Tarifperiode"
       },
+      "price_lowest_start": {
+        "name": "Tiefster Preis heute Beginn"
+      },
+      "price_highest_start": {
+        "name": "Höchster Preis heute Beginn"
+      },
       "diagnostics_host": {
         "name": "Diagnose: Quelle (Host)"
       },

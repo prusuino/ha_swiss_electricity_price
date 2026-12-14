@@ -187,6 +187,28 @@ def hourly_slots(
     return slots
 
 
+def extreme_of_day(price_at: PriceAt, now: datetime, lowest: bool) -> dict | None:
+    """The stretch of today with the lowest (or highest) price by the
+    quarter-hour: `start`, `end` (aware datetimes) and `value`. The first
+    one where the price is reached more than once; it lasts as long as
+    the price stays the same without a gap. None while no price of today
+    is known."""
+    today = dt_util.start_of_local_day(now)
+    slots = hourly_slots(price_at, today, dt_util.start_of_local_day(now + timedelta(days=1)), QUARTER, known_only=True)
+    if not slots:
+        return None
+    value = (min if lowest else max)(slot["value"] for slot in slots)
+    first = next(index for index, slot in enumerate(slots) if slot["value"] == value)
+    last = first
+    while last + 1 < len(slots) and slots[last + 1]["value"] == value and slots[last + 1]["start"] == slots[last]["end"]:
+        last += 1
+    return {
+        "start": datetime.fromisoformat(slots[first]["start"]),
+        "end": datetime.fromisoformat(slots[last]["end"]),
+        "value": value,
+    }
+
+
 def next_change(value_at: Callable[[datetime], object], products: list[dict], now: datetime) -> datetime | None:
     """The first window boundary after `now` at which `value_at` returns
     something other than it does now, or None when it never does within

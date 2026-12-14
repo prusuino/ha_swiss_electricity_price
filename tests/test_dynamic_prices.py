@@ -280,3 +280,41 @@ def test_the_product_an_address_is_known_to_answer_for_stays_usable() -> None:
     address = "e-ckw-public-data.de-c1.eu1.cloudhub.io/api/v1/netzinformationen/energie/dynamische-preise"
     records = [_at_address("CKW Netz Home dynamic", address), _at_address("CKW Netz Business dynamic", address)]
     assert shared_address(records) == {("grid", "CKW Netz Business dynamic")}
+
+
+EKZ_GRID = "https://api.tariffs.ekz.ch/v1/tariffs?tariff_name=grid_400D2_inclFees"
+EKZ_PARTS = " + SDL, Stromreserve, Solidarisierte Kosten, Bundesabgaben"
+
+
+def test_the_standard_tariff_rule_is_found_by_the_address() -> None:
+    from custom_components.elcom_tariffs.dynamic_prices import standard_rule
+
+    assert standard_rule(EKZ_GRID)["hour"] == 20
+    assert standard_rule("https://api.tariffs.ekz.ch/v1/tariffs/?tariff_name=electricity_dynamic")["electricity"] == "EKZ Energie Erneuerbar"
+    assert standard_rule(API + "?tariff_name=grid_dynamic") is None
+    assert standard_rule(None) is None
+
+
+def test_the_standard_product_is_the_one_with_the_same_parts() -> None:
+    from custom_components.elcom_tariffs.dynamic_prices import standard_product_name, standard_rule
+
+    rule = standard_rule(EKZ_GRID)
+    fixed = ["EKZ Netz 400ST" + EKZ_PARTS, "EKZ Netz 400F" + EKZ_PARTS, "EKZ Netz 400WP" + EKZ_PARTS]
+    assert standard_product_name(rule, "grid", "EKZ Netz 400D Cluster 2" + EKZ_PARTS, fixed) == "EKZ Netz 400ST" + EKZ_PARTS
+    assert standard_product_name(rule, "electricity", "EKZ Energie Dynamisch", ["EKZ Energie Erneuerbar", "EKZ Energie Beleuchtung"]) == "EKZ Energie Erneuerbar"
+    # listed once with and once without the national levies: the one that matches the dynamic product
+    both = ["EKZ Netz 400ST + SDL", "EKZ Netz 400ST" + EKZ_PARTS]
+    assert standard_product_name(rule, "grid", "EKZ Netz 400D Cluster 2 + SDL", both) == "EKZ Netz 400ST + SDL"
+    # nothing to tell them apart by, or not in the file at all: no guess
+    assert standard_product_name(rule, "grid", "EKZ Netz 400D Cluster 2", both) is None
+    assert standard_product_name(rule, "grid", "EKZ Netz 400D Cluster 2" + EKZ_PARTS, ["EKZ Netz 400STX" + EKZ_PARTS]) is None
+
+
+def test_a_missing_price_falls_under_the_standard_tariff_from_the_hour_of_the_day_before() -> None:
+    from custom_components.elcom_tariffs.dynamic_prices import standard_applies
+
+    noon_tomorrow = at("2026-11-19 12:00")
+    assert not standard_applies(noon_tomorrow, None, 20)  # the operator has not been asked yet
+    assert not standard_applies(noon_tomorrow, at("2026-11-18 19:59"), 20)
+    assert standard_applies(noon_tomorrow, at("2026-11-18 20:00"), 20)
+    assert standard_applies(at("2026-11-18 10:00"), at("2026-11-18 10:00"), 20)  # today: the hour passed yesterday

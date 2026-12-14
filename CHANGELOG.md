@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.0 — 2026-12-14
+
+- **EKZ: the standard tariff while the dynamic prices are missing.** EKZ's tariff sheets say that its standard tariff applies when the prices of a day are not available by 20:00 the day before. An entry on a dynamic EKZ product now shows that price instead of no value: the missing quarter-hours are priced with *EKZ Netz 400ST* or *EKZ Energie Erneuerbar*, also in `raw_today` / `raw_tomorrow`, and the new attribute `standard_tariff_in_force` names the products used. Whether the prices are missing at EKZ or only did not reach your Home Assistant cannot be told from here, so read such a day as an estimate. Other operators are unchanged: without a rule of this kind the price stays without a value.
+- **New for entries on a dynamic product: when the price is lowest and highest.** Two sensors, `price_lowest_start` and `price_highest_start`, hold the moment today's combined price is lowest or highest (attributes `end` and `price`). The state is a point in time and can be used as the `at:` of a time trigger.
+- **EKZ 2027.** From 2027 EKZ's dynamic grid tariff differs by tariff cluster, and the operator's file lists one product per cluster (*EKZ Netz 400D Cluster 1* to *4*). Nothing changes in the integration for that; an entry on the 2026 product *EKZ Netz 400D* will ask for the new choice in January through the usual repair, and your cluster is shown in myEKZ.
+
 ## 1.15.0 — 2026-12-02
 
 - **Dynamic tariffs.** Since 2026 operators may offer grid and energy tariffs whose price changes every quarter of an hour. Such a product has no rates in the operator's tariff file; the file names the address its prices are published at. The integration now reads them: a dynamic product can be chosen at setup and in the Configure dialog like any other, and its rate of the quarter-hour takes the place of the high or low rate in the combined price — with the municipal and cantonal levies and VAT added as for every other product. Which operators offer one is not listed anywhere in the integration; it follows from their files (at the time of writing EKZ and Groupe E for 2026, CKW from 2027).

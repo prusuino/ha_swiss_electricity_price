@@ -148,6 +148,12 @@
       "price_next_period": {
         "name": "Prix de l'électricité prochaine période tarifaire"
       },
+      "price_lowest_start": {
+        "name": "Début du prix le plus bas du jour"
+      },
+      "price_highest_start": {
+        "name": "Début du prix le plus haut du jour"
+      },
       "diagnostics_host": {
         "name": "Diagnostic : source (hôte)"
       },
