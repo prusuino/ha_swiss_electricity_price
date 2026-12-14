@@ -22,6 +22,9 @@
       },
       "vat_exempt_levies": {
         "default": "mdi:bank-outline"
+      },
+      "municipal_levy_vat_exempt": {
+        "default": "mdi:bank-minus"
       }
     },
     "sensor": {

@@ -13,9 +13,11 @@ from .const import (
     CONF_MANUAL_HIGH_RP,
     CONF_MUNICIPALITY,
     CONF_NATIONAL_LEVIES_RP,
+    CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     CONF_VAT_EXEMPT_LEVIES_RP,
     CONF_VAT_PERCENT,
     DEFAULT_NATIONAL_LEVIES_RP,
+    DEFAULT_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     DEFAULT_VAT_EXEMPT_LEVIES_RP,
     DEFAULT_VAT_PERCENT,
 )
@@ -36,13 +38,15 @@ async def async_setup_entry(
     is_manual = CONF_MANUAL_HIGH_RP in entry.data
     if has_location or is_manual:
         prefix = entity_id_prefix(entry)
-        async_add_entities(
-            [
-                NationalLeviesNumber(hass, entry, prefix),
-                VatNumber(hass, entry, prefix),
-                VatExemptLeviesNumber(hass, entry, prefix),
-            ]
-        )
+        numbers: list[NumberEntity] = [
+            NationalLeviesNumber(hass, entry, prefix),
+            VatNumber(hass, entry, prefix),
+            VatExemptLeviesNumber(hass, entry, prefix),
+        ]
+        if has_location:
+            # a manually entered tariff has no municipal levy to split
+            numbers.append(MunicipalLevyVatExemptNumber(hass, entry, prefix))
+        async_add_entities(numbers)
 
 
 class _OptionNumber(NumberEntity):
@@ -130,3 +134,25 @@ class VatExemptLeviesNumber(_OptionNumber):
         super().__init__(hass, entry)
         self._attr_unique_id = f"{entry.entry_id}_vat_exempt_levies"
         self.entity_id = f"number.{prefix}_vat_exempt_levies"
+
+
+class MunicipalLevyVatExemptNumber(_OptionNumber):
+    """The part of the municipal levy that is billed without VAT, in
+    Rp/kWh. A municipality can put a tax (no VAT) and a fee (with VAT)
+    into the one figure the operator publishes, and the tariff file does
+    not tell them apart. The amount is taken out of the sum VAT is
+    charged on and added back after it; the levy itself does not change.
+    0 by default, and never more than the levy."""
+
+    _attr_native_unit_of_measurement = "Rp/kWh"
+    _attr_native_min_value = 0
+    _attr_native_max_value = 20
+    _attr_native_step = 0.001
+    _attr_translation_key = "municipal_levy_vat_exempt"
+    _option_key = CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP
+    _default = DEFAULT_MUNICIPAL_LEVY_VAT_EXEMPT_RP
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, prefix: str) -> None:
+        super().__init__(hass, entry)
+        self._attr_unique_id = f"{entry.entry_id}_municipal_levy_vat_exempt"
+        self.entity_id = f"number.{prefix}_municipal_levy_vat_exempt"

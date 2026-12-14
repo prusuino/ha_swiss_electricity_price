@@ -7,7 +7,9 @@ Four kinds of levy reach the bill:
   reserve, solidarity surcharge), one adjustable figure in Rp/kWh
   subject to VAT (0 when the grid price already contains them);
 - the municipal levy of the chosen municipality, from the operator's
-  file, subject to VAT;
+  file, subject to VAT — except for the part of it the customer names as
+  billed without VAT (a municipality can put a tax and a fee into the
+  one figure, and the file does not tell them apart);
 - cantonal levies the operator publishes in the file's `cantonalTaxes`
   section. Which of them apply is chosen per entry, because operators
   fill that section very differently (see coordinator.py); each chosen
@@ -18,8 +20,8 @@ Four kinds of levy reach the bill:
 - an adjustable amount exempt from VAT, for a levy the file does not
   carry (Rp/kWh, default 0).
 
-    price = (energy + grid + municipality + national + cantonal taxed) × (1 + VAT)
-            + cantonal exempt + exempt amount
+    price = (energy + grid + municipality taxed + national + cantonal taxed) × (1 + VAT)
+            + municipality exempt + cantonal exempt + exempt amount
 
 Every combined-price figure of the integration — the current price and
 the high/low reference sensors, the next-period preview, the price curve
@@ -36,9 +38,11 @@ from homeassistant.config_entries import ConfigEntry
 from .const import (
     CONF_CANTONAL_LEVIES,
     CONF_CANTONAL_LEVIES_VAT_EXEMPT,
+    CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     CONF_NATIONAL_LEVIES_RP,
     CONF_VAT_EXEMPT_LEVIES_RP,
     CONF_VAT_PERCENT,
+    DEFAULT_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     DEFAULT_NATIONAL_LEVIES_RP,
     DEFAULT_VAT_EXEMPT_LEVIES_RP,
     DEFAULT_VAT_PERCENT,
@@ -77,10 +81,21 @@ class Levies:
     # the price is then too low rather than unavailable, and the repair
     # issue for a vanished selection names it (see coordinator.py).
     cantonal: tuple[tuple[str, dict, bool], ...] = ()
+    # The part of the municipal levy billed without VAT, as the customer
+    # set it. It only moves that part past the VAT, the levy itself stays
+    # the operator's figure.
+    municipal_exempt_rp: float = 0.0
 
     @property
     def factor(self) -> float:
         return 1 + self.vat_percent / 100
+
+    def municipal_split(self, municipality_rp: float) -> tuple[float, float]:
+        """(part subject to VAT, part exempt from VAT) of a municipal levy.
+        The exempt part is never more than the levy itself: a setting left
+        over from a higher levy takes the whole of a lower one, no more."""
+        exempt = min(max(self.municipal_exempt_rp, 0.0), max(municipality_rp, 0.0))
+        return round(municipality_rp - exempt, 5), round(exempt, 5)
 
     def cantonal_rp(self, when: datetime | None = None, level_key: str | None = None) -> tuple[float, float]:
         """(sum subject to VAT, sum exempt from VAT) of the chosen
@@ -104,8 +119,9 @@ class Levies:
     ) -> float:
         """The combined price in Rp/kWh (unrounded)."""
         taxed, exempt = self.cantonal_rp(when, level_key)
-        subtotal = energy_rp + grid_rp + municipality_rp + self.national_rp + taxed
-        return subtotal * self.factor + exempt + self.exempt_rp
+        municipal_taxed, municipal_exempt = self.municipal_split(municipality_rp)
+        subtotal = energy_rp + grid_rp + municipal_taxed + self.national_rp + taxed
+        return subtotal * self.factor + municipal_exempt + exempt + self.exempt_rp
 
     def total_chf(self, energy_rp: float, grid_rp: float, municipality_rp: float = 0.0, **kwargs) -> float:
         """The combined price in CHF/kWh, rounded as the sensors show it."""
@@ -122,13 +138,18 @@ class Levies:
         """Every component of the price, for the `calculation` text and
         the per-component attributes of the combined-price sensors."""
         taxed, exempt = self.cantonal_rp(when, level_key)
-        subtotal = energy_rp + grid_rp + municipality_rp + self.national_rp + taxed
+        municipal_taxed, municipal_exempt = self.municipal_split(municipality_rp)
+        subtotal = energy_rp + grid_rp + municipal_taxed + self.national_rp + taxed
         taxed_total = subtotal * self.factor
-        final = taxed_total + exempt + self.exempt_rp
+        final = taxed_total + municipal_exempt + exempt + self.exempt_rp
         return {
             "energy_rp": energy_rp,
             "grid_rp": grid_rp,
-            "municipality_rp": municipality_rp,
+            # the part that goes into the sum before VAT; the whole levy
+            # and the part past the VAT follow
+            "municipality_rp": municipal_taxed,
+            "municipality_total_rp": municipality_rp,
+            "municipality_exempt_rp": municipal_exempt,
             "national_rp": self.national_rp,
             "cantonal_rp": taxed,
             "subtotal_rp": subtotal,
@@ -149,6 +170,7 @@ class Levies:
             "cantonal_levies": [name for name, _product, _exempt in self.cantonal],
             "cantonal_levies_vat_exempt": [name for name, _product, exempt in self.cantonal if exempt],
             "vat_exempt_levies_rp_kwh": self.exempt_rp,
+            "municipal_levy_vat_exempt_rp_kwh": self.municipal_exempt_rp,
         }
 
 
@@ -169,4 +191,5 @@ def entry_levies(entry: ConfigEntry, data: dict | None, cantonal_source: dict | 
         vat_percent=options.get(CONF_VAT_PERCENT, DEFAULT_VAT_PERCENT),
         exempt_rp=options.get(CONF_VAT_EXEMPT_LEVIES_RP, DEFAULT_VAT_EXEMPT_LEVIES_RP),
         cantonal=cantonal,
+        municipal_exempt_rp=options.get(CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP, DEFAULT_MUNICIPAL_LEVY_VAT_EXEMPT_RP),
     )

@@ -76,7 +76,8 @@
           "cantonal_levies_vat_exempt": "Parmi celles-ci, facturées hors TVA",
           "national_levies_rp": "Redevances nationales sur l'électricité (Rp/kWh)",
           "vat_percent": "Taux de TVA (%)",
-          "vat_exempt_levies_rp": "Taxes hors TVA (ct./kWh, ajoutées après la TVA)"
+          "vat_exempt_levies_rp": "Taxes hors TVA (ct./kWh, ajoutées après la TVA)",
+          "municipal_levy_vat_exempt_rp": "Part de la taxe communale facturée sans TVA (ct./kWh)"
         },
         "description": "Les redevances nationales, le taux de TVA et le montant hors TVA s'appliquent aux capteurs de prix combinés. Pour une entrée basée sur le fichier tarifaire de {operator}, la commune ainsi que les produits tarifaires énergie et réseau peuvent être choisis à nouveau ici dans le fichier actuel : les opérateurs renomment leurs produits ou restructurent leur fichier d'une année à l'autre, et les capteurs de prix combinés restent indisponibles jusqu'à ce que les noms actuels soient choisis. Si le fichier contient des taxes cantonales, cochez celles de votre facture et, parmi elles, celles facturées hors TVA. Si le fichier contient plusieurs taxes communales pour votre commune, cochez celle(s) de votre facture – elles sont additionnées ; sans choix, l'enregistrement correspondant au produit tarifaire réseau est utilisé lorsque le fichier permet de le reconnaître. Chacune de ces modifications recharge l'entrée ; les identifiants d'entités et l'historique sont conservés."
       }
@@ -106,6 +107,9 @@
       },
       "vat_exempt_levies": {
         "name": "Taxes hors TVA"
+      },
+      "municipal_levy_vat_exempt": {
+        "name": "Taxe communale hors TVA"
       }
     },
     "sensor": {

@@ -57,6 +57,7 @@ All entities are created dynamically from the selected operator's own live JSON 
 | `number.elcom_<operator>_<id>_national_levies` | National electricity levies (Rp/kWh) added on top of the operator's prices, directly adjustable. Starts at 0 when setup was told the grid tariff already includes them (the default), otherwise at 3.03 — see [National levies](https://github.com/prusuino/ha_swiss_electricity_price#national-levies-included-in-the-grid-tariff-or-not). |
 | `number.elcom_<operator>_<id>_vat_percent` | VAT rate (%), directly adjustable. Default 8.1. |
 | `number.elcom_<operator>_<id>_vat_exempt_levies` | Levies exempt from VAT (Rp/kWh), added to the combined price *after* VAT, directly adjustable. Default 0 — for a cantonal tax the operator's file does not carry; see [Cantonal levies](https://github.com/prusuino/ha_swiss_electricity_price#cantonal-levies-and-amounts-exempt-from-vat). |
+| `number.elcom_<operator>_<id>_municipal_levy_vat_exempt` | The part of the municipal levy that is billed without VAT (Rp/kWh), directly adjustable. Default 0. It is taken out of the sum VAT is charged on and added back after it; the levy itself stays the operator's figure. Not for manually entered tariffs. |
 
 A manual-rate entry (see [If no link works at all](https://github.com/prusuino/ha_swiss_electricity_price#if-no-link-works-at-all)) has no tariff file to break down and gets this smaller set instead:
 
@@ -252,7 +253,9 @@ The section is not used consistently, though. The survey also found the **federa
 
 The price is then
 
-    (energy + grid + municipal levy + national levies + cantonal levies with VAT) × (1 + VAT) + cantonal levies without VAT + amount exempt from VAT
+    (energy + grid + municipal levy with VAT + national levies + cantonal levies with VAT) × (1 + VAT) + municipal levy without VAT + cantonal levies without VAT + amount exempt from VAT
+
+A municipality can put a tax and a fee into the one municipal levy the operator publishes — Val-de-Ruz, for instance, has 1.30 Rp/kWh of which 0.50 are billed without VAT. The tariff files do not tell the two apart, so the part without VAT is yours to enter, from your bill: the `municipal_levy_vat_exempt` number, or the Configure dialog. It is 0 by default and never counts for more than the levy itself.
 
 The last term is the `vat_exempt_levies` number: an amount in Rp/kWh added after VAT, for a cantonal tax your operator's file does not carry (Vaud customers of an operator without the section enter 0.6 there). It is 0 by default. The `calculation` attribute shows the cantonal and the VAT-exempt parts only when they are not 0, so the text of an entry without them reads as before.
 

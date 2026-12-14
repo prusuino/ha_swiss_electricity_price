@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.0 — 2026-12-14
+
+- **New: the part of the municipal levy that is billed without VAT** (#11). Some municipalities put a tax and a fee into the one levy the operator publishes; the tax is billed without VAT, and the tariff file does not tell the two apart. `number.elcom_<operator>_<id>_municipal_levy_vat_exempt` (Rp/kWh, default 0, also in the Configure dialog) takes that part out of the sum VAT is charged on and adds it back after it. The levy itself stays the operator's figure, and an entry that leaves the number at 0 is calculated exactly as before. The `calculation` attribute shows the split, and the combined price sensors gain the attribute `municipal_levy_vat_exempt_rp_kwh`.
+
 ## 1.16.0 — 2026-12-14
 
 - **EKZ: the standard tariff while the dynamic prices are missing.** EKZ's tariff sheets say that its standard tariff applies when the prices of a day are not available by 20:00 the day before. An entry on a dynamic EKZ product now shows that price instead of no value: the missing quarter-hours are priced with *EKZ Netz 400ST* or *EKZ Energie Erneuerbar*, also in `raw_today` / `raw_tomorrow`, and the new attribute `standard_tariff_in_force` names the products used. Whether the prices are missing at EKZ or only did not reach your Home Assistant cannot be told from here, so read such a day as an estimate. Other operators are unchanged: without a rule of this kind the price stays without a value.

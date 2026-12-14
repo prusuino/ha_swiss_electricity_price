@@ -76,7 +76,8 @@
           "cantonal_levies_vat_exempt": "Davon ohne MWST verrechnet",
           "national_levies_rp": "Nationale Stromabgaben (Rp/kWh)",
           "vat_percent": "MWST-Satz (%)",
-          "vat_exempt_levies_rp": "Abgaben ohne MWST (Rp/kWh, nach der MWST addiert)"
+          "vat_exempt_levies_rp": "Abgaben ohne MWST (Rp/kWh, nach der MWST addiert)",
+          "municipal_levy_vat_exempt_rp": "Anteil der Gemeindeabgabe ohne MWST (Rp/kWh)"
         },
         "description": "Nationale Abgaben, MWST-Satz und der Betrag ohne MWST gelten für die kombinierten Preis-Sensoren. Bei einem Eintrag auf Basis der Tarifdatei von {operator} können Gemeinde sowie Energie- und Netz-Tarifprodukt hier aus der heutigen Datei neu gewählt werden: Betreiber benennen Produkte um oder bauen ihre Datei von einem Jahr zum nächsten um, und die kombinierten Preis-Sensoren bleiben so lange nicht verfügbar, bis die aktuellen Namen gewählt sind. Führt die Datei kantonale Abgaben, hake die auf deiner Rechnung an und davon jene ohne MWST. Führt die Datei für deine Gemeinde mehrere Gemeindeabgaben, hake die auf deiner Rechnung an – sie werden addiert; ohne Auswahl gilt der Datensatz, der zum Netz-Tarifprodukt gehört, sofern die Datei das erkennen lässt. Jede dieser Änderungen lädt den Eintrag neu; Entitäts-IDs und Verlauf bleiben erhalten."
       }
@@ -106,6 +107,9 @@
       },
       "vat_exempt_levies": {
         "name": "Abgaben ohne MWST"
+      },
+      "municipal_levy_vat_exempt": {
+        "name": "Gemeindeabgabe ohne MWST"
       }
     },
     "sensor": {

@@ -76,7 +76,8 @@
           "cantonal_levies_vat_exempt": "Of these, billed without VAT",
           "national_levies_rp": "National electricity levies (Rp/kWh)",
           "vat_percent": "VAT rate (%)",
-          "vat_exempt_levies_rp": "Levies exempt from VAT (Rp/kWh, added after VAT)"
+          "vat_exempt_levies_rp": "Levies exempt from VAT (Rp/kWh, added after VAT)",
+          "municipal_levy_vat_exempt_rp": "Part of the municipal levy billed without VAT (Rp/kWh)"
         },
         "description": "National levies, VAT rate and the amount exempt from VAT apply to the combined price sensors. For an entry based on the tariff file of {operator}, the municipality and the energy and grid tariff product can be re-selected here from the file as it is today: operators rename products or restructure their file from one year to the next, and the combined price sensors stay unavailable until the current names are chosen. If the file lists cantonal levies, tick the ones on your bill and, among those, the ones billed without VAT. If the file lists several municipal levies for your municipality, tick the one(s) on your bill — they are added up; with none ticked, the record that belongs to the grid tariff product is used where the file tells which one that is. Changing any of these reloads the entry; entity ids and history are kept."
       }
@@ -106,6 +107,9 @@
       },
       "vat_exempt_levies": {
         "name": "Levies Exempt from VAT"
+      },
+      "municipal_levy_vat_exempt": {
+        "name": "Municipal Levy Exempt from VAT"
       }
     },
     "sensor": {

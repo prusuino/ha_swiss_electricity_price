@@ -721,7 +721,7 @@ def _calculation_attributes(
     and VAT-exempt parts appear in the text only when they are non-zero,
     so an entry without them reads exactly as before."""
     cantonal_part = t("calculation_cantonal_part", hass, cantonal_rp=b["cantonal_rp"]) if b["cantonal_rp"] else ""
-    exempt_total = b["cantonal_exempt_rp"] + b["exempt_rp"]
+    exempt_total = b["municipality_exempt_rp"] + b["cantonal_exempt_rp"] + b["exempt_rp"]
     exempt_part = (
         t("calculation_exempt_part", hass, taxed_rp=b["taxed_rp"], exempt_rp=exempt_total) if exempt_total else ""
     )
@@ -739,7 +739,7 @@ def _calculation_attributes(
         "calculation": calculation,
         "energy_rp_kwh": b["energy_rp"],
         "grid_rp_kwh": b["grid_rp"],
-        "municipality_rp_kwh": b["municipality_rp"],
+        "municipality_rp_kwh": b["municipality_total_rp"],
         "cantonal_levies_rp_kwh": b["cantonal_rp"],
         "cantonal_levies_vat_exempt_rp_kwh": b["cantonal_exempt_rp"],
         **levies.attributes(),

@@ -60,6 +60,8 @@ CONF_CANTONAL_LEVIES_VAT_EXEMPT = "cantonal_levies_vat_exempt"
 # An amount in Rp/kWh added after VAT (a cantonal tax the operator's
 # file does not carry); option, adjustable, default 0.
 CONF_VAT_EXEMPT_LEVIES_RP = "vat_exempt_levies_rp"
+# The part of the municipal levy that is billed without VAT (Rp/kWh).
+CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP = "municipal_levy_vat_exempt_rp"
 # Start date (ISO) of the upcoming tariff period the user has already been
 # notified about, so the notification is sent once per period.
 CONF_NEXT_PERIOD_NOTIFIED = "next_period_notified"
@@ -87,6 +89,7 @@ DEFAULT_MANUAL_HIGH_WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr"]
 DEFAULT_NATIONAL_LEVIES_RP = 3.03
 DEFAULT_VAT_PERCENT = 8.1
 DEFAULT_VAT_EXEMPT_LEVIES_RP = 0.0
+DEFAULT_MUNICIPAL_LEVY_VAT_EXEMPT_RP = 0.0
 
 # The integration's own version, shown on the service card. Read from the
 # manifest so that a release never needs to touch two places.

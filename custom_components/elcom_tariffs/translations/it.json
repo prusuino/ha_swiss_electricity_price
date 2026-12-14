@@ -76,7 +76,8 @@
           "cantonal_levies_vat_exempt": "Di queste, fatturate senza IVA",
           "national_levies_rp": "Oneri nazionali sull'elettricità (Rp/kWh)",
           "vat_percent": "Aliquota IVA (%)",
-          "vat_exempt_levies_rp": "Tasse esenti da IVA (ct./kWh, aggiunte dopo l'IVA)"
+          "vat_exempt_levies_rp": "Tasse esenti da IVA (ct./kWh, aggiunte dopo l'IVA)",
+          "municipal_levy_vat_exempt_rp": "Parte della tassa comunale fatturata senza IVA (ct./kWh)"
         },
         "description": "Oneri nazionali, aliquota IVA e l'importo esente da IVA valgono per i sensori di prezzo combinati. Per una voce basata sul file tariffario di {operator}, il comune e i prodotti tariffari energia e rete possono essere scelti di nuovo qui dal file attuale: gli operatori rinominano i prodotti o ristrutturano il file da un anno all'altro, e i sensori di prezzo combinati restano non disponibili finché non vengono scelti i nomi attuali. Se il file elenca tasse cantonali, seleziona quelle sulla tua fattura e, tra queste, quelle fatturate senza IVA. Se il file elenca più tasse comunali per il tuo comune, seleziona quella o quelle sulla tua fattura – vengono sommate; senza scelta vale il record che corrisponde al prodotto tariffario rete, se il file permette di riconoscerlo. Ognuna di queste modifiche ricarica la voce; gli ID delle entità e la cronologia vengono mantenuti."
       }
@@ -106,6 +107,9 @@
       },
       "vat_exempt_levies": {
         "name": "Tasse esenti da IVA"
+      },
+      "municipal_levy_vat_exempt": {
+        "name": "Tassa comunale esente da IVA"
       }
     },
     "sensor": {

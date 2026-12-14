@@ -16,6 +16,7 @@ from custom_components.elcom_tariffs.const import (
     CONF_GRID_PRODUCT,
     CONF_MUNICIPALITY,
     CONF_NATIONAL_LEVIES_RP,
+    CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     CONF_VAT_EXEMPT_LEVIES_RP,
     CONF_VAT_PERCENT,
 )
@@ -68,7 +69,7 @@ async def test_the_dialog_starts_with_the_entry_as_it_is(hass: HomeAssistant, we
     entry = await setup_entry(hass, automatic_entry())
     result = await _open(hass, entry)
     assert result["description_placeholders"] == {"operator": "Musterwerk AG"}
-    assert _defaults(result) == {**SELECTION, **FIGURES}
+    assert _defaults(result) == {**SELECTION, **FIGURES, CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP: 0.0}
     assert _values(result, CONF_MUNICIPALITY) == ["Beispielingen", "Musterwil"]
     assert _values(result, CONF_ENERGY_PRODUCT) == ["Basic Energie", "Green Energie"]
     assert _values(result, CONF_GRID_PRODUCT) == ["Basic Netz", "Doppel Netz"]
@@ -128,7 +129,7 @@ async def test_a_renamed_product_is_chosen_again_from_the_current_names(hass: Ho
 
     result = await _open(hass, entry)
     # no municipality to choose, and the first current name stands in for the one that is gone
-    assert _defaults(result) == {CONF_ENERGY_PRODUCT: "MW Basic Energie", CONF_GRID_PRODUCT: "MW Basic Netz", **FIGURES}
+    assert _defaults(result) == {CONF_ENERGY_PRODUCT: "MW Basic Energie", CONF_GRID_PRODUCT: "MW Basic Netz", **FIGURES, CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP: 0.0}
     result = await _save(hass, result, {CONF_ENERGY_PRODUCT: "MW Basic Energie", CONF_GRID_PRODUCT: "MW Basic Netz", **FIGURES})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.data[CONF_MUNICIPALITY] == "Musterwil"  # kept for the day the section comes back
@@ -177,3 +178,23 @@ async def test_an_entry_that_is_not_loaded_has_the_figures_only(hass: HomeAssist
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_NATIONAL_LEVIES_RP] == 0.0
     assert entry.data[CONF_ENERGY_PRODUCT] == "Basic Energie"
+
+
+async def test_the_part_of_the_municipal_levy_without_vat(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    entry = await setup_entry(hass, automatic_entry())
+    # saved untouched, the dialog leaves the entry's options as they were
+    result = await _save(hass, await _open(hass, entry), {**SELECTION, **FIGURES})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == FIGURES
+
+    result = await _save(hass, await _open(hass, entry), {**SELECTION, **FIGURES, CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP: 0.2})
+    assert entry.options == {**FIGURES, CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP: 0.2}
+    # 12 + 10 + 0.3 + 1.5 = 23.8 Rp, x 1.081 = 25.7278 Rp, + 0.2 Rp = 25.9278 Rp
+    assert value_of(hass, PRICE) == 0.25928
+
+    # once set it is shown, and it can be taken back to nothing
+    result = await _open(hass, entry)
+    assert _defaults(result)[CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP] == 0.2
+    await _save(hass, result, {**SELECTION, **FIGURES, CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP: 0})
+    assert entry.options == {**FIGURES, CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP: 0.0}
+    assert value_of(hass, PRICE) == 0.25944

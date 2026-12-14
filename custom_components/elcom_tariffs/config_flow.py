@@ -57,12 +57,14 @@ from .const import (
     CONF_OPERATOR_NAME,
     CONF_TARIFF_URL,
     CONF_URL_IS_MANUAL,
+    CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     CONF_VAT_EXEMPT_LEVIES_RP,
     CONF_VAT_PERCENT,
     DEFAULT_MANUAL_HIGH_FROM,
     DEFAULT_MANUAL_HIGH_TO,
     DEFAULT_MANUAL_HIGH_WEEKDAYS,
     DEFAULT_NATIONAL_LEVIES_RP,
+    DEFAULT_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     DEFAULT_VAT_EXEMPT_LEVIES_RP,
     DEFAULT_VAT_PERCENT,
     DOMAIN,
@@ -731,6 +733,13 @@ class ElcomTariffOptionsFlow(OptionsFlow):
                 CONF_VAT_PERCENT: user_input[CONF_VAT_PERCENT],
                 CONF_VAT_EXEMPT_LEVIES_RP: user_input[CONF_VAT_EXEMPT_LEVIES_RP],
             }
+            # Kept out of the options while it is 0 and was never set, so
+            # an entry that does not need it stays as it was.
+            municipal_exempt = user_input.get(
+                CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP, entry.options.get(CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP)
+            )
+            if municipal_exempt or CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP in entry.options:
+                options[CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP] = municipal_exempt or 0.0
             if selectable:
                 new_data = {
                     **entry.data,
@@ -817,6 +826,13 @@ class ElcomTariffOptionsFlow(OptionsFlow):
                 default=current.get(CONF_VAT_EXEMPT_LEVIES_RP, DEFAULT_VAT_EXEMPT_LEVIES_RP),
             )
         ] = vol.Coerce(float)
+        if selectable:
+            fields[
+                vol.Optional(
+                    CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
+                    default=current.get(CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP, DEFAULT_MUNICIPAL_LEVY_VAT_EXEMPT_RP),
+                )
+            ] = vol.All(vol.Coerce(float), vol.Range(min=0))
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(fields),
