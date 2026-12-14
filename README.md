@@ -16,15 +16,19 @@ A Home Assistant custom integration that works with **any Swiss electricity grid
 
 ## Highlights
 
-- **Any Swiss grid operator**: the tariff file is looked up in ElCom's official registry; the operator picker shows which operators report a direct link, and where no link works the file URL or the rates can be entered by hand.
-- **Nothing hardcoded**: every sensor is created from the operator's own file — energy and grid prices, base and metering fees, municipal and cantonal levies.
-- **High and low tariff resolved against the clock**: the current rate, the tariff level with its next change, a high-tariff binary sensor and a tariff calendar.
-- **One price to automate on**: the combined price including levies and VAT, with the hourly curve for today and tomorrow.
-- **Dynamic tariffs**: where the operator offers a grid or energy tariff priced by the quarter of an hour, the published prices are read and the combined price follows them.
-- **Two actions for scripts and Assist**: `elcom_tariffs.get_price` and `elcom_tariffs.get_price_schedule`, the latter with the cheapest hours of a period.
-- **Next year's tariffs ahead of time**: a sensor with the price of the coming tariff period and the change in percent, as soon as the operator publishes it.
-- **Adjustable where your bill differs**: national levies and VAT are numbers you can change.
-- **Guided setup**: search for your operator, then pick municipality and tariff products from the operator's own file; German, English, French and Italian; diagnostics download.
+- **Any Swiss grid operator**: the tariff file every operator has to publish is found through ElCom's official registry
+- **Dynamic tariffs**: prices by the quarter of an hour, a day ahead, where your operator offers them
+- **High and low tariff by the clock**: the rate in force, the next change, a binary sensor and a tariff calendar
+- **One price to automate on**: energy, grid, levies and VAT in one sensor, with the curve for today and tomorrow
+- **Your bill, not an average**: municipal and cantonal levies, with and without VAT, as your operator publishes them
+- **Next year's tariffs ahead of time**: the price of the coming period and the change in percent
+- **For automations and other tools**: two actions, the price curve as attributes, and the moments of the lowest and highest price
+
+![Example dashboard with the current price, high and low tariff, the next price change, the price curve of the last 48 hours and the price components](docs/dashboard.png)
+
+[![Open in Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=prusuino&repository=ha_swiss_electricity_price&category=integration)
+
+The integration creates nothing from a built-in list: every product, municipality and levy comes from your operator's own file. Where no file can be read, the address of the file or the rates themselves can be entered by hand. Setup is guided, and names are in German, English, French and Italian.
 
 ## Background
 
@@ -78,147 +82,25 @@ Data updates every 24 hours (tariffs only change once a year); the high/low swit
 
 Operators re-report to ElCom annually, and some leave an old file in place rather than replacing it in place for the new year — so on every update, the operator's current ElCom registration is re-checked (and the stored link corrected automatically if it changed), and the actual tariff-file link is freshly re-discovered rather than reused from a cached value, so a changed filename behind an unchanged page is picked up too. Should the link registered for the current year be unusable, the one the operator registered for next year is tried before giving up — from autumn on it is often the newer of the two. A registered address that redirects straight to the tariff file (rather than to a web page linking it) is recognised as such. A user-supplied manual URL override is never touched by any of this, since it was chosen specifically to bypass a broken registration.
 
-## Actions (for scripts, automations and Assist)
+## Dynamic tariffs
 
-Two actions put the tariff schedule at the disposal of scripts, automations and Assist LLMs. Both take the tariff entry as a field and return response data; use `response_variable` to read it.
+Since 2026 operators may offer grid and energy tariffs whose price changes every quarter of an hour, published a day ahead. In the operator's tariff file such a product has no rates; the file names the address its prices are published at, and the integration reads them from there. Nothing about it is tied to particular operators: a dynamic product is offered at setup wherever the file of your operator lists one for the current year.
 
-| Action | Fields | Returns |
-|---|---|---|
-| `elcom_tariffs.get_price` | `config_entry` (the tariff entry), `datetime` (optional, default now) | `price_chf_kwh`, `tariff_level` / `tariff_level_key`, `at`, `valid_until` (the next price change), `next_price_chf_kwh`, `next_tariff_level` |
-| `elcom_tariffs.get_price_schedule` | `config_entry`, `start` and `end` (optional, default from the current hour to the end of tomorrow, at most 14 days), `cheapest_hours` (optional) | `slots` (one per clock hour: `start`, `end`, `value`, `tariff_level_key`), `min_chf_kwh`, `max_chf_kwh`, `avg_chf_kwh`, and `cheapest` (the N cheapest hours, cheapest first) when asked for |
+![The combined price of a dynamic tariff by the quarter of an hour for today and tomorrow, with the moments of the lowest and highest price](docs/dynamic-tariff.png)
 
-Swiss tariffs are time-of-use schedules, so the price at any future moment is known from the tariff file — the actions evaluate the same arithmetic as the combined-price sensors (energy and grid rate in force, municipal levy, national levies, VAT) at the moment you ask for. The shifted load example:
+- **Choose it like any other product.** Energy and grid are still picked separately. Often only the grid tariff is dynamic and comes with one of the operator's ordinary energy products; choose the energy product your contract names.
+- **The price.** The product's rate of the quarter-hour takes the place of a high or low rate, and everything else is added as usual: the municipal levy, the cantonal levies you chose, the national levies (unless the grid price contains them) and VAT. The operator's own "integrated" price is not used — it is energy plus grid, without VAT and without the municipal and cantonal levies.
+- **The curve.** `raw_today` and `raw_tomorrow` of the current-price sensor have one entry per quarter of an hour and reach as far as the operator has published. Tomorrow's prices appear some time in the afternoon or evening; until then `raw_tomorrow` is empty. `get_price_schedule` stays hourly: each hour is the mean of its four quarters, and an hour not published yet has no value.
+- **What is missing.** A price by the quarter-hour has no high and no low rate, so the `price_high` / `price_low` sensors stay without a value, and an entry whose energy product is dynamic has no high-tariff binary sensor and no tariff calendar. The preview of next year's price is not available for a dynamic product.
+- **When the operator does not answer.** The prices already read keep applying. Where the present quarter-hour has no price, the combined price shows no value rather than one that lacks a part, and the integration asks again after ten minutes.
+- **Where the operator says what applies instead.** EKZ states in its tariff sheets that its standard tariff applies when the prices of a day are not available by 20:00 the day before. The integration follows that: a quarter-hour without a published price is then priced with EKZ's standard product of the same kind (*EKZ Netz 400ST*, *EKZ Energie Erneuerbar*), in the curve as well, and the attribute `standard_tariff_in_force` of the current-price sensor names the products used (an empty list while the published prices apply). The integration cannot tell whether the prices are missing at EKZ or only did not reach your Home Assistant; in the second case EKZ bills the dynamic price, so take a day with this attribute set as an estimate. For every other operator the price stays without a value, because I know of no such rule there.
+- **When the price is lowest and highest.** An entry on a dynamic product has two more sensors, `price_lowest_start` and `price_highest_start`: the moment today's combined price is lowest or highest, with `end` and `price` as attributes. Their state is a point in time, so it can be the `at:` of a time trigger. Where the price is reached more than once, the first stretch counts.
+- **Two products at one address.** Where a file gives two dynamic products of the same kind one and the same address, the prices read there cannot be told apart, and such a product is refused at setup with a message. At the time of writing this concerns the business grid tariff of CKW (from 2027): its address returns the prices of the household tariff, which stays usable.
+- **Compare with a bill.** Whether an operator's dynamic rates are published with or without VAT and the federal levies follows the same convention as the rest of its file, but check the result against one bill, as for every other product. Refunds for stored energy (`refundStorage`) and per-month prices in the answer are not part of the per-kWh price.
 
-```yaml
-script:
-  start_dishwasher_in_cheapest_hour:
-    sequence:
-      - action: elcom_tariffs.get_price_schedule
-        data:
-          config_entry: 01JXXXXXXXXXXXXXXXXXXXXXXX   # pick the entry in the UI editor
-          start: "{{ now().isoformat() }}"
-          end: "{{ (now() + timedelta(hours=12)).isoformat() }}"
-          cheapest_hours: 1
-        response_variable: schedule
-      - delay: "{{ (schedule.cheapest[0].start | as_datetime - now()).total_seconds() | int }}"
-      - action: switch.turn_on
-        target:
-          entity_id: switch.dishwasher
-```
+## Levies and VAT
 
-The `config_entry` field is picked from a list in the UI editor; in YAML it is the entry id shown in the entry's URL under **Settings → Devices & services**.
-
-## Dashboard examples
-
-Swiss tariffs are time-of-use schedules, so the price for every hour of today and tomorrow is known in advance and published by the combined price sensor as `raw_today` / `raw_tomorrow`. Replace `<operator>_<id>` with your entry's prefix (see above).
-
-![Example dashboard with the current price, high and low tariff, the next price change, the price curve of the last 48 hours and the price components](docs/dashboard.png)
-
-The screenshot is built from built-in cards only (tile, markdown, history graph); the examples below add the hourly curve for today and tomorrow.
-
-**Price curve, today and tomorrow** ([ApexCharts card](https://github.com/RomRider/apexcharts-card) from the Marketplace):
-
-```yaml
-type: custom:apexcharts-card
-header:
-  show: true
-  title: Electricity price
-  show_states: true
-  colorize_states: true
-graph_span: 48h
-span:
-  start: day
-now:
-  show: true
-  label: Now
-yaxis:
-  - min: 0
-    decimals: 2
-series:
-  - entity: sensor.elcom_<operator>_<id>_price_current
-    name: CHF/kWh
-    type: column
-    float_precision: 4
-    data_generator: |
-      return [...entity.attributes.raw_today, ...entity.attributes.raw_tomorrow]
-        .map(s => [new Date(s.start).getTime(), s.value]);
-```
-
-**Countdown to the next tariff switch** (built-in Markdown card):
-
-```yaml
-type: markdown
-content: >-
-  {% set s = 'sensor.elcom_<operator>_<id>_price_current' %}
-  **{{ states(s) }} CHF/kWh** ({{ state_attr(s, 'tariff_level') }})
-  {% if state_attr(s, 'next_change') %}
-  — {{ state_attr(s, 'next_level') }} in {{ time_until(as_datetime(state_attr(s, 'next_change'))) }}
-  (from {{ as_datetime(state_attr(s, 'next_change')).strftime('%H:%M') }}): {{ state_attr(s, 'next_price') }} CHF/kWh
-  {% endif %}
-```
-
-**Run something only on low tariff** (automation condition):
-
-```yaml
-condition:
-  - condition: state
-    entity_id: binary_sensor.elcom_<operator>_<id>_high_tariff
-    state: "off"
-```
-
-**Start the dishwasher 30 minutes before the low tariff begins** (calendar trigger):
-
-```yaml
-trigger:
-  - trigger: calendar
-    entity_id: calendar.elcom_<operator>_<id>_tariff
-    event: start
-    offset: "-00:30:00"
-condition:
-  - condition: template
-    value_template: "{{ trigger.calendar_event.summary == 'Low tariff' }}"
-```
-
-The event summary is the tariff level in your Home Assistant language ("Niedertarif" on a German instance).
-
-## Language
-
-Entity names, device info, tariff-level labels, and the calculation text adapt automatically to your Home Assistant language setting — German, English, French, and Italian are supported, with English as the fallback for any other language.
-
-## Installation
-
-Requires Home Assistant **2024.12.0** or newer.
-
-### Home Assistant Marketplace (recommended)
-
-1. Open **Settings → Marketplace** (Home Assistant 2026.11 or newer; on older versions open **HACS**), search for **"Swiss Electricity Price"** and download it — or use the button, which opens the integration directly in your Marketplace:
-
-   [![Open in Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=prusuino&repository=ha_swiss_electricity_price&category=integration)
-
-2. Restart Home Assistant.
-
-The integration is listed in the Marketplace default catalog (formerly the HACS default store), so no custom repository is needed.
-
-### Manual
-
-1. Copy the `custom_components/elcom_tariffs` folder into your Home Assistant `config/custom_components/` directory.
-2. Restart Home Assistant.
-
-## Setup
-
-1. Go to **Settings → Devices & Services → Add Integration**.
-2. Search for **"Swiss Electricity Price (ElCom)"**.
-3. Search for and choose your **grid operator**. Operators marked "direct link" are far more likely to work; operators marked "auto-detect" may fail. To refine the search, just change the search text and submit again.
-4. If your operator's link still doesn't work, select it anyway and paste the actual tariff file URL into **Manual tariff file URL** — find it on the operator's own website (it's a JSON file, usually linked from a "tariffs" or "Strompreise" page). This is the recommended fix when ElCom's own registry entry for your operator is stale or broken, which happens for a meaningful share of Swiss operators.
-5. Choose your **municipality**, then your **energy tariff product** and **grid tariff product**, populated live from the selected operator's own tariff file — picked separately since operators don't always name or categorize their energy and grid products the same way, so pairing them automatically isn't reliable. If the operator's file has no municipality section, the municipality step is skipped and no municipal levy is added.
-6. Say whether the operator's **grid tariff already includes the federal levies** (ticked by default) — see the next section for how to tell.
-7. If the operator's file lists **several municipal levies** for your municipality and your grid tariff product does not tell which one applies, tick the one(s) on your bill — see [Several municipal levies](https://github.com/prusuino/ha_swiss_electricity_price#several-municipal-levies-for-one-municipality). This step is skipped for nearly every operator.
-8. If the operator's file lists **cantonal levies**, tick the ones that appear on your bill and, among those, the ones billed without VAT — see [Cantonal levies](https://github.com/prusuino/ha_swiss_electricity_price#cantonal-levies-and-amounts-exempt-from-vat). This step is skipped for a file without them.
-9. Done — all tariff, base-fee, municipality, cantonal-levy, diagnostic, and metering-fee sensors appear immediately. National levies, VAT, the choice of municipal and cantonal levies and the amount exempt from VAT can be adjusted afterwards via the integration's **Configure** dialog.
-
-### Operator renamed its products? Re-select them in Configure
-
-Operators rename their tariff products or restructure their file from one year to the next (one prefixed every product name with its own abbreviation and dropped the municipality section in November 2026). The sensors of the renamed products appear automatically under their new names, but the combined price sensors, the tariff level and the high-tariff binary sensor are tied to the names chosen at setup and report `unavailable` until the current names are chosen. Open the entry's **Configure** dialog: the municipality and the energy and grid tariff product are listed from the operator's file as it is today. Changing them reloads the entry; entity ids, renames and history are kept. The base fee sensor of a newly chosen product may have been created disabled earlier — enable it in its entity settings if you need it. You do not have to notice this yourself: when a chosen product or municipality is no longer in the file, a **repair issue** (Settings → System → Repairs) names what is missing and points to the Configure dialog.
+The combined price is only as good as the levies in it, and the tariff files leave a few things open that only a bill can answer. This chapter covers the four cases: the federal levies, a municipal levy published as a product, several municipal levies for one municipality, and cantonal levies with the amounts billed without VAT. The `calculation` attribute of the combined price sensor always spells out what was added.
 
 ### National levies: included in the grid tariff or not?
 
@@ -261,19 +143,193 @@ The last term is the `vat_exempt_levies` number: an amount in Rp/kWh added after
 
 Entries created before 1.9.0 are unchanged: no cantonal levy is added until you choose one in the Configure dialog, and the new number starts at 0. If you had been adding a cantonal tax through the national-levies number, move it to the new fields so that VAT is applied correctly.
 
-### Dynamic tariffs
+## Actions (for scripts, automations and Assist)
 
-Since 2026 operators may offer grid and energy tariffs whose price changes every quarter of an hour, published a day ahead. In the operator's tariff file such a product has no rates; the file names the address its prices are published at, and the integration reads them from there. Nothing about it is tied to particular operators: a dynamic product is offered at setup wherever the file of your operator lists one for the current year.
+Two actions put the tariff schedule at the disposal of scripts, automations and Assist LLMs. Both take the tariff entry as a field and return response data; use `response_variable` to read it.
 
-- **Choose it like any other product.** Energy and grid are still picked separately. Often only the grid tariff is dynamic and comes with one of the operator's ordinary energy products; choose the energy product your contract names.
-- **The price.** The product's rate of the quarter-hour takes the place of a high or low rate, and everything else is added as usual: the municipal levy, the cantonal levies you chose, the national levies (unless the grid price contains them) and VAT. The operator's own "integrated" price is not used — it is energy plus grid, without VAT and without the municipal and cantonal levies.
-- **The curve.** `raw_today` and `raw_tomorrow` of the current-price sensor have one entry per quarter of an hour and reach as far as the operator has published. Tomorrow's prices appear some time in the afternoon or evening; until then `raw_tomorrow` is empty. `get_price_schedule` stays hourly: each hour is the mean of its four quarters, and an hour not published yet has no value.
-- **What is missing.** A price by the quarter-hour has no high and no low rate, so the `price_high` / `price_low` sensors stay without a value, and an entry whose energy product is dynamic has no high-tariff binary sensor and no tariff calendar. The preview of next year's price is not available for a dynamic product.
-- **When the operator does not answer.** The prices already read keep applying. Where the present quarter-hour has no price, the combined price shows no value rather than one that lacks a part, and the integration asks again after ten minutes.
-- **Where the operator says what applies instead.** EKZ states in its tariff sheets that its standard tariff applies when the prices of a day are not available by 20:00 the day before. The integration follows that: a quarter-hour without a published price is then priced with EKZ's standard product of the same kind (*EKZ Netz 400ST*, *EKZ Energie Erneuerbar*), in the curve as well, and the attribute `standard_tariff_in_force` of the current-price sensor names the products used (an empty list while the published prices apply). The integration cannot tell whether the prices are missing at EKZ or only did not reach your Home Assistant; in the second case EKZ bills the dynamic price, so take a day with this attribute set as an estimate. For every other operator the price stays without a value, because I know of no such rule there.
-- **When the price is lowest and highest.** An entry on a dynamic product has two more sensors, `price_lowest_start` and `price_highest_start`: the moment today's combined price is lowest or highest, with `end` and `price` as attributes. Their state is a point in time, so it can be the `at:` of a time trigger. Where the price is reached more than once, the first stretch counts.
-- **Two products at one address.** Where a file gives two dynamic products of the same kind one and the same address, the prices read there cannot be told apart, and such a product is refused at setup with a message. At the time of writing this concerns the business grid tariff of CKW (from 2027): its address returns the prices of the household tariff, which stays usable.
-- **Compare with a bill.** Whether an operator's dynamic rates are published with or without VAT and the federal levies follows the same convention as the rest of its file, but check the result against one bill, as for every other product. Refunds for stored energy (`refundStorage`) and per-month prices in the answer are not part of the per-kWh price.
+| Action | Fields | Returns |
+|---|---|---|
+| `elcom_tariffs.get_price` | `config_entry` (the tariff entry), `datetime` (optional, default now) | `price_chf_kwh`, `tariff_level` / `tariff_level_key`, `at`, `valid_until` (the next price change), `next_price_chf_kwh`, `next_tariff_level` |
+| `elcom_tariffs.get_price_schedule` | `config_entry`, `start` and `end` (optional, default from the current hour to the end of tomorrow, at most 14 days), `cheapest_hours` (optional) | `slots` (one per clock hour: `start`, `end`, `value`, `tariff_level_key`), `min_chf_kwh`, `max_chf_kwh`, `avg_chf_kwh`, and `cheapest` (the N cheapest hours, cheapest first) when asked for |
+
+Swiss tariffs are time-of-use schedules, so the price at any future moment is known from the tariff file — the actions evaluate the same arithmetic as the combined-price sensors (energy and grid rate in force, municipal levy, national levies, VAT) at the moment you ask for. The shifted load example:
+
+```yaml
+script:
+  start_dishwasher_in_cheapest_hour:
+    sequence:
+      - action: elcom_tariffs.get_price_schedule
+        data:
+          config_entry: 01JXXXXXXXXXXXXXXXXXXXXXXX   # pick the entry in the UI editor
+          start: "{{ now().isoformat() }}"
+          end: "{{ (now() + timedelta(hours=12)).isoformat() }}"
+          cheapest_hours: 1
+        response_variable: schedule
+      - delay: "{{ (schedule.cheapest[0].start | as_datetime - now()).total_seconds() | int }}"
+      - action: switch.turn_on
+        target:
+          entity_id: switch.dishwasher
+```
+
+The `config_entry` field is picked from a list in the UI editor; in YAML it is the entry id shown in the entry's URL under **Settings → Devices & services**.
+
+## Automations
+
+The entities are made to be used without templates: a binary sensor for the tariff level, a calendar for every stretch of high and low tariff, and, on a dynamic tariff, two sensors whose state is a point in time. Replace `<operator>_<id>` with your entry's prefix (see [What it provides](https://github.com/prusuino/ha_swiss_electricity_price#what-it-provides)).
+
+**Run something only on low tariff** (automation condition):
+
+```yaml
+condition:
+  - condition: state
+    entity_id: binary_sensor.elcom_<operator>_<id>_high_tariff
+    state: "off"
+```
+
+**Start the dishwasher 30 minutes before the low tariff begins** (calendar trigger):
+
+```yaml
+trigger:
+  - trigger: calendar
+    entity_id: calendar.elcom_<operator>_<id>_tariff
+    event: start
+    offset: "-00:30:00"
+condition:
+  - condition: template
+    value_template: "{{ trigger.calendar_event.summary == 'Low tariff' }}"
+```
+
+The event summary is the tariff level in your Home Assistant language ("Niedertarif" on a German instance).
+
+**Start at the lowest price of the day** (dynamic tariff, time trigger):
+
+```yaml
+trigger:
+  - trigger: time
+    at: sensor.elcom_<operator>_<id>_price_lowest_start
+```
+
+The sensor holds the moment today's combined price is lowest, so the trigger fires once a day at that moment. `price_highest_start` works the same way, for example to switch a load off. For a run that takes several hours, ask the action `elcom_tariffs.get_price_schedule` for the cheapest hours instead (see [Actions](https://github.com/prusuino/ha_swiss_electricity_price#actions-for-scripts-automations-and-assist)).
+
+**Only below a price you set** (numeric state condition):
+
+```yaml
+condition:
+  - condition: numeric_state
+    entity_id: sensor.elcom_<operator>_<id>_price_current
+    below: 0.20
+```
+
+## Using the price curve in other tools
+
+Energy optimisers and charts read the price ahead of time. The combined price sensor (`sensor.elcom_<operator>_<id>_price_current`) carries it in two attributes:
+
+| Attribute | Content |
+|---|---|
+| `raw_today` | One entry per step for today: `start`, `end` (ISO 8601 with the time zone) and `value` in CHF/kWh |
+| `raw_tomorrow` | The same for tomorrow |
+
+- **Step.** One hour for a tariff with high and low rates, a quarter of an hour for a [dynamic tariff](https://github.com/prusuino/ha_swiss_electricity_price#dynamic-tariffs).
+- **How far it reaches.** A tariff with high and low rates is known for any date, so both lists are always complete. A dynamic tariff reaches as far as the operator has published: `raw_tomorrow` is empty until tomorrow's prices appear in the afternoon or evening.
+- **What the value is.** The combined price as on the sensor itself: energy, grid, the levies you chose and VAT.
+- **Not recorded.** The two attributes are kept out of the recorder, so the database does not grow with them; read them from the current state.
+- **Stable.** I treat the two attribute names and the three fields as an interface for other tools and keep them as they are.
+
+The list has the shape many tools expect for a price forecast, so it can usually be passed on with a short template:
+
+```yaml
+{{ (state_attr('sensor.elcom_<operator>_<id>_price_current', 'raw_today')
+    + state_attr('sensor.elcom_<operator>_<id>_price_current', 'raw_tomorrow'))
+   | map(attribute='value') | list }}
+```
+
+Where a tool wants hours on a dynamic tariff, the action `elcom_tariffs.get_price_schedule` returns one slot per clock hour, each the mean of its four quarters.
+
+## Dashboard examples
+
+Swiss tariffs are time-of-use schedules, so the price for every hour of today and tomorrow is known in advance and published by the combined price sensor as `raw_today` / `raw_tomorrow`. Replace `<operator>_<id>` with your entry's prefix (see above).
+
+The screenshot at the top of this page is built from built-in cards only (tile, markdown, history graph); the examples below add the hourly curve for today and tomorrow.
+
+**Price curve, today and tomorrow** ([ApexCharts card](https://github.com/RomRider/apexcharts-card) from the Marketplace):
+
+```yaml
+type: custom:apexcharts-card
+header:
+  show: true
+  title: Electricity price
+  show_states: true
+  colorize_states: true
+graph_span: 48h
+span:
+  start: day
+now:
+  show: true
+  label: Now
+yaxis:
+  - min: 0
+    decimals: 2
+series:
+  - entity: sensor.elcom_<operator>_<id>_price_current
+    name: CHF/kWh
+    type: column
+    float_precision: 4
+    data_generator: |
+      return [...entity.attributes.raw_today, ...entity.attributes.raw_tomorrow]
+        .map(s => [new Date(s.start).getTime(), s.value]);
+```
+
+**Countdown to the next tariff switch** (built-in Markdown card):
+
+```yaml
+type: markdown
+content: >-
+  {% set s = 'sensor.elcom_<operator>_<id>_price_current' %}
+  **{{ states(s) }} CHF/kWh** ({{ state_attr(s, 'tariff_level') }})
+  {% if state_attr(s, 'next_change') %}
+  — {{ state_attr(s, 'next_level') }} in {{ time_until(as_datetime(state_attr(s, 'next_change'))) }}
+  (from {{ as_datetime(state_attr(s, 'next_change')).strftime('%H:%M') }}): {{ state_attr(s, 'next_price') }} CHF/kWh
+  {% endif %}
+```
+
+## Language
+
+Entity names, device info, tariff-level labels, and the calculation text adapt automatically to your Home Assistant language setting — German, English, French, and Italian are supported, with English as the fallback for any other language.
+
+## Installation
+
+Requires Home Assistant **2024.12.0** or newer.
+
+### Home Assistant Marketplace (recommended)
+
+1. Open **Settings → Marketplace** (Home Assistant 2026.11 or newer; on older versions open **HACS**), search for **"Swiss Electricity Price"** and download it — or use the button, which opens the integration directly in your Marketplace:
+
+   [![Open in Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=prusuino&repository=ha_swiss_electricity_price&category=integration)
+
+2. Restart Home Assistant.
+
+The integration is listed in the Marketplace default catalog (formerly the HACS default store), so no custom repository is needed.
+
+### Manual
+
+1. Copy the `custom_components/elcom_tariffs` folder into your Home Assistant `config/custom_components/` directory.
+2. Restart Home Assistant.
+
+## Setup
+
+1. Go to **Settings → Devices & Services → Add Integration**.
+2. Search for **"Swiss Electricity Price (ElCom)"**.
+3. Search for and choose your **grid operator**. Operators marked "direct link" are far more likely to work; operators marked "auto-detect" may fail. To refine the search, just change the search text and submit again.
+4. If your operator's link still doesn't work, select it anyway and paste the actual tariff file URL into **Manual tariff file URL** — find it on the operator's own website (it's a JSON file, usually linked from a "tariffs" or "Strompreise" page). This is the recommended fix when ElCom's own registry entry for your operator is stale or broken, which happens for a meaningful share of Swiss operators.
+5. Choose your **municipality**, then your **energy tariff product** and **grid tariff product**, populated live from the selected operator's own tariff file — picked separately since operators don't always name or categorize their energy and grid products the same way, so pairing them automatically isn't reliable. If the operator's file has no municipality section, the municipality step is skipped and no municipal levy is added.
+6. Say whether the operator's **grid tariff already includes the federal levies** (ticked by default) — see the next section for how to tell.
+7. If the operator's file lists **several municipal levies** for your municipality and your grid tariff product does not tell which one applies, tick the one(s) on your bill — see [Several municipal levies](https://github.com/prusuino/ha_swiss_electricity_price#several-municipal-levies-for-one-municipality). This step is skipped for nearly every operator.
+8. If the operator's file lists **cantonal levies**, tick the ones that appear on your bill and, among those, the ones billed without VAT — see [Cantonal levies](https://github.com/prusuino/ha_swiss_electricity_price#cantonal-levies-and-amounts-exempt-from-vat). This step is skipped for a file without them.
+9. Done — all tariff, base-fee, municipality, cantonal-levy, diagnostic, and metering-fee sensors appear immediately. National levies, VAT, the choice of municipal and cantonal levies and the amount exempt from VAT can be adjusted afterwards via the integration's **Configure** dialog.
+
+### Operator renamed its products? Re-select them in Configure
+
+Operators rename their tariff products or restructure their file from one year to the next (one prefixed every product name with its own abbreviation and dropped the municipality section in November 2026). The sensors of the renamed products appear automatically under their new names, but the combined price sensors, the tariff level and the high-tariff binary sensor are tied to the names chosen at setup and report `unavailable` until the current names are chosen. Open the entry's **Configure** dialog: the municipality and the energy and grid tariff product are listed from the operator's file as it is today. Changing them reloads the entry; entity ids, renames and history are kept. The base fee sensor of a newly chosen product may have been created disabled earlier — enable it in its entity settings if you need it. You do not have to notice this yourself: when a chosen product or municipality is no longer in the file, a **repair issue** (Settings → System → Repairs) names what is missing and points to the Configure dialog.
 
 ### If no link works at all
 
@@ -287,6 +343,20 @@ A manual entry is also re-checked once a day in the background: if the operator'
 
 1. **Settings → Devices & services → Swiss Electricity Price (ElCom)**, open the entry's menu (⋮) and choose **Delete**; repeat for every operator or tariff you added. The entities, their history and the device go with the entry, as do the national-levy and VAT numbers stored in its options and any repair notice it raised.
 2. Remove the integration itself in the **Marketplace** (or HACS), then restart Home Assistant. With a manual installation, delete `custom_components/elcom_tariffs` instead.
+
+## Troubleshooting
+
+- **The combined price is "unavailable", the single product sensors are not.** The operator has renamed its products or municipality, usually with the new year's file. A repair notice names what is missing; choose the current names in the entry's **Configure** dialog (see [Operator renamed its products?](https://github.com/prusuino/ha_swiss_electricity_price#operator-renamed-its-products-re-select-them-in-configure)).
+- **The price is about 3 Rp/kWh off my bill.** The federal levies are counted twice or not at all. See [National levies](https://github.com/prusuino/ha_swiss_electricity_price#national-levies-included-in-the-grid-tariff-or-not) and set the national-levies number to 0 or 3.03.
+- **The municipal levy is not the one on my bill.** The file has several records for your municipality; tick the right one in the Configure dialog (see [Several municipal levies](https://github.com/prusuino/ha_swiss_electricity_price#several-municipal-levies-for-one-municipality)).
+- **The price is a little off and my bill shows a levy without VAT.** See [Cantonal levies and amounts exempt from VAT](https://github.com/prusuino/ha_swiss_electricity_price#cantonal-levies-and-amounts-exempt-from-vat).
+- **The setup cannot read my operator's file.** The link the operator registered with ElCom is missing or broken. Paste the address of the JSON file from the operator's website into **Manual tariff file URL**, or enter the rates by hand (see [If no link works at all](https://github.com/prusuino/ha_swiss_electricity_price#if-no-link-works-at-all)).
+- **No high or low price, no calendar, no high-tariff sensor.** Your energy product has one rate around the clock, or it is a dynamic one; both have no high and low tariff.
+- **`raw_tomorrow` is empty.** On a dynamic tariff tomorrow's prices are published in the afternoon or evening; until then there is nothing to show.
+- **The price of the next tariff period is "unavailable".** The operator's file holds no tariffs for the coming period yet (they have to be published by 31 August), or the product is a dynamic one.
+- **A sensor I expect is missing.** The sensors of the products, municipalities and levies you did not choose are created disabled. Open the device under **Settings → Devices & services** and enable them in their entity settings.
+- **Everything is "unavailable".** The tariff file could not be read or no longer has the expected format. `sensor.elcom_<operator>_<id>_diagnostics_last_checked` shows the last successful read, and the host sensor shows where the file is fetched from.
+- **Something else.** Switch on debug logging on the integration's page (**Enable debug logging**), reproduce the problem, switch it off again and attach the log and the entry's **Download diagnostics** file to an [issue](https://github.com/prusuino/ha_swiss_electricity_price/issues). The diagnostics name your operator and municipality.
 
 ## Quality scale
 
