@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.2 — 2026-12-15
+
+- **README rewritten.** Short highlights at the top, the features as chapters of their own before the installation, then automations and troubleshooting. All links are full links, so they also work where the README is shown outside GitHub.
+- New screenshots.
+- Nothing changes in how the integration works.
+
 ## 1.17.1 — 2026-12-14
 
 - **Quality scale: Platinum.** The whole code is typed and checked by mypy in strict mode on every push (the last open rule, `strict-typing`). Nothing changes in what the integration does: entities, ids, attributes and settings are as before.
