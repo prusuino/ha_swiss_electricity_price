@@ -19,6 +19,18 @@ from homeassistant.core import HomeAssistant
 SUPPORTED_LANGUAGES = ("de", "en", "fr", "it")
 
 STRINGS: dict[str, dict[str, str]] = {
+    "no_municipality": {
+        "de": "keine",
+        "en": "none",
+        "fr": "aucune",
+        "it": "nessuno",
+    },
+    "municipality_not_listed": {
+        "de": "Meine Gemeinde ist nicht aufgeführt (keine Gemeindeabgabe)",
+        "en": "My municipality is not listed (no municipal levy)",
+        "fr": "Ma commune ne figure pas dans la liste (pas de redevance communale)",
+        "it": "Il mio comune non è nell'elenco (nessun tributo comunale)",
+    },
     "device_name": {
         "de": "{operator} Strompreise ({municipality}, {energy_product})",
         "en": "{operator} Electricity Prices ({municipality}, {energy_product})",

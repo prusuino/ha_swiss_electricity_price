@@ -192,6 +192,25 @@ def levy_issue_id(entry: ConfigEntry) -> str:
     return f"municipal_levy_ambiguous_{entry.entry_id}"
 
 
+def percent_issue_id(entry: ConfigEntry) -> str:
+    """Repair-issue id raised when the file gives the municipal levy of the
+    chosen municipality as a percentage only (see
+    _async_check_percent_levy)."""
+    return f"municipal_levy_percent_{entry.entry_id}"
+
+
+def percent_levy_note(levy: dict[str, Any] | None) -> str | None:
+    """The operator's wording of a municipal levy that the file carries
+    without an amount: price and base price are zero and the comment names
+    a percentage ("Konzessionsgebühren auf Netznutzung: Hochdorf 8,5%").
+    Such a levy is charged on the bill but cannot be added to a price per
+    kWh from the file alone."""
+    if not levy or levy.get("rp_kwh") or levy.get("base_price_chf"):
+        return None
+    comment = str(levy.get("comment") or "")
+    return comment if "%" in comment else None
+
+
 def _parse_hhmm(value: str) -> int:
     """HH:MM -> minutes since midnight. "24:00" is accepted as end of day
     (1440), which the window math below treats like "00:00"."""
@@ -672,6 +691,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             }
             self._async_check_selection(data)
             self._async_check_municipal_levy(data)
+            self._async_check_percent_levy(data)
             self._async_notify_next_period(data)
         # ValueError covers time windows whose from/to are not HH:MM strings
         # (int() in _parse_hhmm raises it).
@@ -719,6 +739,32 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             severity=ir.IssueSeverity.WARNING,
             translation_key="selection_missing",
             translation_placeholders={"operator": entry.data[CONF_OPERATOR_NAME], "missing": ", ".join(missing)},
+        )
+
+    @callback
+    def _async_check_percent_levy(self, data: dict[str, Any]) -> None:
+        """Raise (or withdraw) the notice that the municipal levy of the
+        chosen municipality is a percentage in the file and therefore
+        missing from the combined price."""
+        entry = self.config_entry
+        municipality = entry.data.get(CONF_MUNICIPALITY) or ""
+        note = percent_levy_note(data["municipalities"].get(municipality))
+        if note is None:
+            ir.async_delete_issue(self.hass, DOMAIN, percent_issue_id(entry))
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            percent_issue_id(entry),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="municipal_levy_percent",
+            translation_placeholders={
+                "operator": entry.data[CONF_OPERATOR_NAME],
+                "municipality": municipality,
+                "comment": note,
+            },
         )
 
     @callback

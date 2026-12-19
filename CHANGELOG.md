@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.3 — 2026-12-19
+
+- **Fixed: a municipality without a levy could not be chosen.** An operator's file names only the municipalities that have an entry under municipal levies. WWZ lists four of its eleven; a customer in Zug, Baar or Cham had to pick one of the four and got its levy. The list of municipalities now ends with *My municipality is not listed (no municipal levy)*, at setup and under **Configure**. Thanks to @rolandsteinmeyer for the report ([#12](https://github.com/prusuino/ha_swiss_electricity_price/issues/12)).
+- **New: a notice when a municipal levy is a percentage.** Where the file gives a levy as a percentage of the grid charges, with a price of zero and the percentage only as text, the combined price cannot contain it. A notice under Repairs now says so and quotes the operator's wording, instead of the price being silently too low.
+- If you chose a wrong municipality because yours was missing: open **Configure** and pick the new last entry. Entities and history stay.
+
 ## 1.17.2 — 2026-12-15
 
 - **README rewritten.** Short highlights at the top, the features as chapters of their own before the installation, then automations and troubleshooting. All links are full links, so they also work where the README is shown outside GitHub.

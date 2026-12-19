@@ -12,7 +12,7 @@
       },
       "location": {
         "title": "{operator}",
-        "description": "Choose your municipality, and your energy and grid tariff product, exactly as published by {operator}. Pick both separately (rather than one combined \"tariff\") since operators do not always name or categorize their energy and grid products the same way. Leave \"Grid tariff already includes the federal levies\" ticked if the operator's grid price already contains the federal grid surcharge (Art. 35 EnG), system services, electricity reserve and solidarity surcharge — this is what the official tariff format prescribes and what e.g. BKW publishes. Some operators publish the grid price without them and list the levies separately on the bill: untick it then, and 3.03 Rp/kWh are added. Compare the resulting price with one bill; the amount stays adjustable afterwards.",
+        "description": "Choose your municipality, and your energy and grid tariff product, exactly as published by {operator}. Pick both separately (rather than one combined \"tariff\") since operators do not always name or categorize their energy and grid products the same way. Leave \"Grid tariff already includes the federal levies\" ticked if the operator's grid price already contains the federal grid surcharge (Art. 35 EnG), system services, electricity reserve and solidarity surcharge — this is what the official tariff format prescribes and what e.g. BKW publishes. Some operators publish the grid price without them and list the levies separately on the bill: untick it then, and 3.03 Rp/kWh are added. Compare the resulting price with one bill; the amount stays adjustable afterwards. If your municipality is not in the list, choose the last entry: operators often name only the municipalities that charge a levy, and no municipal levy is added then.",
         "data": {
           "municipality": "Municipality",
           "energy_product": "Energy tariff product",
@@ -79,7 +79,7 @@
           "vat_exempt_levies_rp": "Levies exempt from VAT (Rp/kWh, added after VAT)",
           "municipal_levy_vat_exempt_rp": "Part of the municipal levy billed without VAT (Rp/kWh)"
         },
-        "description": "National levies, VAT rate and the amount exempt from VAT apply to the combined price sensors. For an entry based on the tariff file of {operator}, the municipality and the energy and grid tariff product can be re-selected here from the file as it is today: operators rename products or restructure their file from one year to the next, and the combined price sensors stay unavailable until the current names are chosen. If the file lists cantonal levies, tick the ones on your bill and, among those, the ones billed without VAT. If the file lists several municipal levies for your municipality, tick the one(s) on your bill — they are added up; with none ticked, the record that belongs to the grid tariff product is used where the file tells which one that is. Changing any of these reloads the entry; entity ids and history are kept."
+        "description": "National levies, VAT rate and the amount exempt from VAT apply to the combined price sensors. For an entry based on the tariff file of {operator}, the municipality and the energy and grid tariff product can be re-selected here from the file as it is today: operators rename products or restructure their file from one year to the next, and the combined price sensors stay unavailable until the current names are chosen. If the file lists cantonal levies, tick the ones on your bill and, among those, the ones billed without VAT. If the file lists several municipal levies for your municipality, tick the one(s) on your bill — they are added up; with none ticked, the record that belongs to the grid tariff product is used where the file tells which one that is. Changing any of these reloads the entry; entity ids and history are kept. If your municipality is not in the list, choose the last entry: operators often name only the municipalities that charge a levy, and no municipal levy is added then."
       }
     },
     "error": {
@@ -187,6 +187,10 @@
     "municipal_levy_ambiguous": {
       "title": "{operator}: several municipal levies for {municipality} — choose yours",
       "description": "The tariff file of {operator} lists several municipal levy records for {municipality}: {records}. Nothing in the file tells which of them belongs to your grid tariff product, or a record chosen earlier is no longer in the file. For now the price is calculated with: {applied}. Open the entry's Configure dialog and tick the levy on your bill — several if your bill shows them side by side; they are added up. The entry reloads and keeps its entity ids and history."
+    },
+    "municipal_levy_percent": {
+      "title": "{operator}: the municipal levy of {municipality} is a percentage and not in the price",
+      "description": "The tariff file of {operator} gives the municipal levy of {municipality} as a percentage, without an amount per kWh: \"{comment}\". A percentage of the grid charges cannot be turned into a fixed price per kWh from the file, so the combined price sensors of this entry do not contain this levy and are lower than your bill by it. Nothing is wrong with your setup; this notice only says what is missing. You can ignore it."
     }
   },
   "services": {

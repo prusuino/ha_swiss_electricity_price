@@ -12,7 +12,7 @@
       },
       "location": {
         "title": "{operator}",
-        "description": "Wähle deine Gemeinde sowie dein Energie- und Netz-Tarifprodukt, genau wie von {operator} veröffentlicht. Beide werden separat gewählt (statt ein kombinierter \"Tarif\"), da Betreiber ihre Energie- und Netz-Produkte nicht immer gleich benennen oder einordnen. Lass „Netztarif enthält die Bundesabgaben bereits“ angehakt, wenn der Netzpreis des Betreibers Netzzuschlag (Art. 35 EnG), Systemdienstleistungen, Stromreserve und Solidaritätszuschlag schon enthält – so sieht es das offizielle Tarifformat vor, und z. B. BKW publiziert so. Manche Betreiber publizieren den Netzpreis ohne diese Abgaben und weisen sie auf der Rechnung separat aus: dann Häkchen entfernen, es werden 3.03 Rp/kWh dazugerechnet. Vergleiche den Preis mit einer Rechnung; der Betrag bleibt danach einstellbar.",
+        "description": "Wähle deine Gemeinde sowie dein Energie- und Netz-Tarifprodukt, genau wie von {operator} veröffentlicht. Beide werden separat gewählt (statt ein kombinierter \"Tarif\"), da Betreiber ihre Energie- und Netz-Produkte nicht immer gleich benennen oder einordnen. Lass „Netztarif enthält die Bundesabgaben bereits“ angehakt, wenn der Netzpreis des Betreibers Netzzuschlag (Art. 35 EnG), Systemdienstleistungen, Stromreserve und Solidaritätszuschlag schon enthält – so sieht es das offizielle Tarifformat vor, und z. B. BKW publiziert so. Manche Betreiber publizieren den Netzpreis ohne diese Abgaben und weisen sie auf der Rechnung separat aus: dann Häkchen entfernen, es werden 3.03 Rp/kWh dazugerechnet. Vergleiche den Preis mit einer Rechnung; der Betrag bleibt danach einstellbar. Steht Ihre Gemeinde nicht in der Liste, wählen Sie den letzten Eintrag: Betreiber führen oft nur die Gemeinden auf, die eine Abgabe erheben; dann wird keine Gemeindeabgabe dazugerechnet.",
         "data": {
           "municipality": "Gemeinde",
           "energy_product": "Energie-Tarifprodukt",
@@ -79,7 +79,7 @@
           "vat_exempt_levies_rp": "Abgaben ohne MWST (Rp/kWh, nach der MWST addiert)",
           "municipal_levy_vat_exempt_rp": "Anteil der Gemeindeabgabe ohne MWST (Rp/kWh)"
         },
-        "description": "Nationale Abgaben, MWST-Satz und der Betrag ohne MWST gelten für die kombinierten Preis-Sensoren. Bei einem Eintrag auf Basis der Tarifdatei von {operator} können Gemeinde sowie Energie- und Netz-Tarifprodukt hier aus der heutigen Datei neu gewählt werden: Betreiber benennen Produkte um oder bauen ihre Datei von einem Jahr zum nächsten um, und die kombinierten Preis-Sensoren bleiben so lange nicht verfügbar, bis die aktuellen Namen gewählt sind. Führt die Datei kantonale Abgaben, hake die auf deiner Rechnung an und davon jene ohne MWST. Führt die Datei für deine Gemeinde mehrere Gemeindeabgaben, hake die auf deiner Rechnung an – sie werden addiert; ohne Auswahl gilt der Datensatz, der zum Netz-Tarifprodukt gehört, sofern die Datei das erkennen lässt. Jede dieser Änderungen lädt den Eintrag neu; Entitäts-IDs und Verlauf bleiben erhalten."
+        "description": "Nationale Abgaben, MWST-Satz und der Betrag ohne MWST gelten für die kombinierten Preis-Sensoren. Bei einem Eintrag auf Basis der Tarifdatei von {operator} können Gemeinde sowie Energie- und Netz-Tarifprodukt hier aus der heutigen Datei neu gewählt werden: Betreiber benennen Produkte um oder bauen ihre Datei von einem Jahr zum nächsten um, und die kombinierten Preis-Sensoren bleiben so lange nicht verfügbar, bis die aktuellen Namen gewählt sind. Führt die Datei kantonale Abgaben, hake die auf deiner Rechnung an und davon jene ohne MWST. Führt die Datei für deine Gemeinde mehrere Gemeindeabgaben, hake die auf deiner Rechnung an – sie werden addiert; ohne Auswahl gilt der Datensatz, der zum Netz-Tarifprodukt gehört, sofern die Datei das erkennen lässt. Jede dieser Änderungen lädt den Eintrag neu; Entitäts-IDs und Verlauf bleiben erhalten. Steht Ihre Gemeinde nicht in der Liste, wählen Sie den letzten Eintrag: Betreiber führen oft nur die Gemeinden auf, die eine Abgabe erheben; dann wird keine Gemeindeabgabe dazugerechnet."
       }
     },
     "error": {
@@ -187,6 +187,10 @@
     "municipal_levy_ambiguous": {
       "title": "{operator}: mehrere Gemeindeabgaben für {municipality} – bitte auswählen",
       "description": "Die Tarifdatei von {operator} führt für {municipality} mehrere Datensätze mit Gemeindeabgaben: {records}. Aus der Datei geht nicht hervor, welcher zu deinem Netz-Tarifprodukt gehört, oder ein früher gewählter Datensatz ist nicht mehr in der Datei. Im Moment rechnet der Preis mit: {applied}. Öffne den Dialog «Konfigurieren» des Eintrags und hake die Abgabe an, die auf deiner Rechnung steht – mehrere, wenn deine Rechnung sie nebeneinander ausweist; sie werden addiert. Der Eintrag wird neu geladen und behält Entitäts-IDs und Verlauf."
+    },
+    "municipal_levy_percent": {
+      "title": "{operator}: Die Gemeindeabgabe von {municipality} ist ein Prozentsatz und fehlt im Preis",
+      "description": "Die Tarifdatei von {operator} gibt die Gemeindeabgabe von {municipality} als Prozentsatz an, ohne Betrag pro kWh: «{comment}». Ein Prozentsatz der Netzkosten lässt sich aus der Datei nicht in einen festen Preis pro kWh umrechnen. Die Gesamtpreis-Sensoren dieses Eintrags enthalten diese Abgabe deshalb nicht und liegen um sie tiefer als Ihre Rechnung. An Ihrer Einrichtung ist nichts falsch; dieser Hinweis sagt nur, was fehlt. Sie können ihn ignorieren."
     }
   },
   "services": {

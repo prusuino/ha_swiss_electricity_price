@@ -100,7 +100,7 @@ Since 2026 operators may offer grid and energy tariffs whose price changes every
 
 ## Levies and VAT
 
-The combined price is only as good as the levies in it, and the tariff files leave a few things open that only a bill can answer. This chapter covers the four cases: the federal levies, a municipal levy published as a product, several municipal levies for one municipality, and cantonal levies with the amounts billed without VAT. The `calculation` attribute of the combined price sensor always spells out what was added.
+The combined price is only as good as the levies in it, and the tariff files leave a few things open that only a bill can answer. This chapter covers these cases: the federal levies, a municipal levy published as a product, several municipal levies for one municipality, a municipality that is not in the file or whose levy is a percentage, and cantonal levies with the amounts billed without VAT. The `calculation` attribute of the combined price sensor always spells out what was added.
 
 ### National levies: included in the grid tariff or not?
 
@@ -111,6 +111,12 @@ How to tell: take one bill and look at the energy-dependent grid line. If the bi
 ### A municipal levy published as a product
 
 A few operators have no municipality section at all and list the levy as a product of its own ("Abgabe an die Gemeinde", one rate around the clock, for every customer). Where the file has no municipality section and a record's name says so outright, the integration adds its rate to every combined price as the municipal levy and does not offer it as an energy or grid product; the `calculation` attribute names the record.
+
+### A municipality that is not listed, and levies in percent
+
+An operator's file names the municipalities that have an entry under municipal levies, and that is often not every municipality it supplies: WWZ, for instance, lists the four municipalities that charge a concession fee and mentions the seven without one only in a comment. The list of municipalities therefore ends with **My municipality is not listed (no municipal levy)**. Choose it when yours is missing; the entry is then set up like one of an operator without a municipality section, and no municipal levy is added.
+
+Some municipalities charge their levy as a **percentage of the grid charges** ("Konzessionsgebühren auf Netznutzung: 8,5%"). The file then carries a price of zero and the percentage only as text. A percentage cannot be turned into a fixed price per kWh from the file, so the integration does not guess: the municipal levy sensor reads 0, its `comment` attribute shows the operator's wording, and a notice under **Settings → System → Repairs** says that the combined price is lower than the bill by this levy. The notice can be ignored.
 
 ### Several municipal levies for one municipality
 
@@ -321,7 +327,7 @@ The integration is listed in the Marketplace default catalog (formerly the HACS 
 2. Search for **"Swiss Electricity Price (ElCom)"**.
 3. Search for and choose your **grid operator**. Operators marked "direct link" are far more likely to work; operators marked "auto-detect" may fail. To refine the search, just change the search text and submit again.
 4. If your operator's link still doesn't work, select it anyway and paste the actual tariff file URL into **Manual tariff file URL** — find it on the operator's own website (it's a JSON file, usually linked from a "tariffs" or "Strompreise" page). This is the recommended fix when ElCom's own registry entry for your operator is stale or broken, which happens for a meaningful share of Swiss operators.
-5. Choose your **municipality**, then your **energy tariff product** and **grid tariff product**, populated live from the selected operator's own tariff file — picked separately since operators don't always name or categorize their energy and grid products the same way, so pairing them automatically isn't reliable. If the operator's file has no municipality section, the municipality step is skipped and no municipal levy is added.
+5. Choose your **municipality**, then your **energy tariff product** and **grid tariff product**, populated live from the selected operator's own tariff file — picked separately since operators don't always name or categorize their energy and grid products the same way, so pairing them automatically isn't reliable. If your municipality is not in the list, choose the last entry, **My municipality is not listed** (see [A municipality that is not listed](https://github.com/prusuino/ha_swiss_electricity_price#a-municipality-that-is-not-listed-and-levies-in-percent)). If the operator's file has no municipality section, the municipality step is skipped and no municipal levy is added.
 6. Say whether the operator's **grid tariff already includes the federal levies** (ticked by default) — see the next section for how to tell.
 7. If the operator's file lists **several municipal levies** for your municipality and your grid tariff product does not tell which one applies, tick the one(s) on your bill — see [Several municipal levies](https://github.com/prusuino/ha_swiss_electricity_price#several-municipal-levies-for-one-municipality). This step is skipped for nearly every operator.
 8. If the operator's file lists **cantonal levies**, tick the ones that appear on your bill and, among those, the ones billed without VAT — see [Cantonal levies](https://github.com/prusuino/ha_swiss_electricity_price#cantonal-levies-and-amounts-exempt-from-vat). This step is skipped for a file without them.

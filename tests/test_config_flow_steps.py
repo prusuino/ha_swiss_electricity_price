@@ -346,4 +346,4 @@ async def test_a_product_listed_twice_is_offered_once(hass: HomeAssistant, opera
     offered = {str(key): value for key, value in result["data_schema"].schema.items()}
     assert offered[CONF_ENERGY_PRODUCT].container == ["Basic Energie"]
     assert offered[CONF_GRID_PRODUCT].container == ["Basic Netz"]
-    assert offered[CONF_MUNICIPALITY].container == ["Beispielingen", "Musterwil"]
+    assert [o["value"] for o in offered[CONF_MUNICIPALITY].config["options"]] == ["Beispielingen", "Musterwil", "__not_listed__"]

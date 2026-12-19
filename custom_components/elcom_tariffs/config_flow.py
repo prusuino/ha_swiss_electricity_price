@@ -154,6 +154,36 @@ def _dynamic_record(raw: dict[str, Any], tariff_type: str, name: str) -> dict[st
     return found if found is not None and is_dynamic(found) and is_priced(found) else None
 
 
+# The choice "my municipality is not in the list". An operator's file names
+# only the municipalities that charge a levy (WWZ lists four of eleven), so
+# a customer elsewhere in its area has none to pick. Stored as an empty
+# municipality, which is what an entry of an operator without a
+# municipality section has: no municipal levy is added.
+NOT_LISTED = "__not_listed__"
+
+
+def _municipality_selector(hass: HomeAssistant, municipalities: list[str], current: str | None) -> tuple[SelectSelector, str]:
+    """The file's municipalities and, last, the choice for one that is not
+    among them. Defaults to the stored municipality while the file has it,
+    to "not listed" for an entry stored without one, else to the first."""
+    selector = SelectSelector(
+        SelectSelectorConfig(
+            options=[SelectOptionDict(value=name, label=name) for name in municipalities]
+            + [SelectOptionDict(value=NOT_LISTED, label=t("municipality_not_listed", hass))],
+            mode=SelectSelectorMode.DROPDOWN,
+            sort=False,
+        )
+    )
+    if current in municipalities:
+        return selector, str(current)
+    return selector, NOT_LISTED if current == "" else municipalities[0]
+
+
+def _chosen_municipality(value: str | None) -> str:
+    """The municipality to store for a value of the selector."""
+    return "" if value in (None, NOT_LISTED) else value
+
+
 def _list_municipalities(raw: dict[str, Any]) -> list[str]:
     names: set[str] = set()
     for tariff in _current_tariffs(raw):
@@ -464,7 +494,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
             grid_includes_levies = bool(user_input.get(CONF_GRID_INCLUDES_LEVIES, True))
             # Empty when the operator's file has no municipality section:
             # no municipal levy is added to the combined price then.
-            municipality = user_input.get(CONF_MUNICIPALITY, "") if municipalities else ""
+            municipality = _chosen_municipality(user_input.get(CONF_MUNICIPALITY)) if municipalities else ""
             await self.async_set_unique_id(
                 _unique_id(
                     self._selected["id"], municipality, user_input[CONF_ENERGY_PRODUCT], user_input[CONF_GRID_PRODUCT]
@@ -507,9 +537,8 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         chosen = user_input or {}
         fields: dict[Any, Any] = {}
         if municipalities:
-            fields[
-                vol.Required(CONF_MUNICIPALITY, default=chosen.get(CONF_MUNICIPALITY, municipalities[0]))
-            ] = vol.In(municipalities)
+            selector, default = _municipality_selector(self.hass, municipalities, None)
+            fields[vol.Required(CONF_MUNICIPALITY, default=chosen.get(CONF_MUNICIPALITY, default))] = selector
         fields[
             vol.Required(CONF_ENERGY_PRODUCT, default=chosen.get(CONF_ENERGY_PRODUCT, energy_products[0]))
         ] = vol.In(energy_products)
@@ -756,7 +785,7 @@ class ElcomTariffOptionsFlow(OptionsFlow):
                     CONF_GRID_PRODUCT: user_input[CONF_GRID_PRODUCT],
                 }
                 if municipalities:
-                    new_data[CONF_MUNICIPALITY] = user_input[CONF_MUNICIPALITY]
+                    new_data[CONF_MUNICIPALITY] = _chosen_municipality(user_input[CONF_MUNICIPALITY])
                 if levy_labels or CONF_MUNICIPAL_LEVIES in entry.data:
                     # The records listed were those of the municipality the
                     # entry had; another municipality starts without a choice.
@@ -806,7 +835,7 @@ class ElcomTariffOptionsFlow(OptionsFlow):
         fields: dict[Any, Any] = {}
         if selectable:
             if municipalities:
-                selector, default = _select(municipalities, entry.data.get(CONF_MUNICIPALITY))
+                selector, default = _municipality_selector(self.hass, municipalities, entry.data.get(CONF_MUNICIPALITY))
                 fields[vol.Required(CONF_MUNICIPALITY, default=default)] = selector
             selector, default = _select(energy_products, entry.data.get(CONF_ENERGY_PRODUCT))
             fields[vol.Required(CONF_ENERGY_PRODUCT, default=default)] = selector

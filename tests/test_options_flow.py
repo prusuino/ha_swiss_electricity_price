@@ -70,7 +70,7 @@ async def test_the_dialog_starts_with_the_entry_as_it_is(hass: HomeAssistant, we
     result = await _open(hass, entry)
     assert result["description_placeholders"] == {"operator": "Musterwerk AG"}
     assert _defaults(result) == {**SELECTION, **FIGURES, CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP: 0.0}
-    assert _values(result, CONF_MUNICIPALITY) == ["Beispielingen", "Musterwil"]
+    assert _values(result, CONF_MUNICIPALITY) == ["Beispielingen", "Musterwil", "__not_listed__"]
     assert _values(result, CONF_ENERGY_PRODUCT) == ["Basic Energie", "Green Energie"]
     assert _values(result, CONF_GRID_PRODUCT) == ["Basic Netz", "Doppel Netz"]
 

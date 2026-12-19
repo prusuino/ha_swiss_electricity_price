@@ -64,14 +64,18 @@ def is_levy_product(record: dict[str, Any]) -> bool:
 def levy_of_entry(data: dict[str, Any], municipality: str | None, fallback: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """The municipal levy on the prices of an entry, out of one parsed set
     of records. With a municipality section: the levy of the entry's
-    municipality, None when that one is gone. Without: the levy the
+    municipality, None when that one is gone, and no levy for an entry
+    without a municipality (the customer's is not among those the file
+    names, which are often only the ones that charge a levy). Without: the
     operator publishes as a product, and failing that none at all (some
     operators publish no municipality section, others drop it from one
     year to the next). `fallback` is the set to turn to where this one
     has neither (today's, for next year's preview)."""
     municipalities = data.get("municipalities") or (fallback or {}).get("municipalities") or {}
     if municipalities:
-        return municipalities.get(municipality or "")
+        if not municipality:
+            return {"rp_kwh": 0.0}
+        return municipalities.get(municipality)
     return data.get("product_levy") or (fallback or {}).get("product_levy") or {"rp_kwh": 0.0}
 
 

@@ -742,7 +742,7 @@ def _calculation_attributes(
         exempt_part=exempt_part,
         energy_product=energy_product,
         grid_product=grid_product,
-        municipality=municipality,
+        municipality=municipality or t("no_municipality", hass),
     )
     return {
         "calculation": calculation,

@@ -11,6 +11,7 @@ from .coordinator import (
     ElcomManualTariffCoordinator,
     ElcomTariffCoordinator,
     levy_issue_id,
+    percent_issue_id,
     manual_issue_id,
     selection_issue_id,
 )
@@ -105,6 +106,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ElcomConfigEntry) -> bo
         ir.async_delete_issue(hass, DOMAIN, manual_issue_id(entry))
         ir.async_delete_issue(hass, DOMAIN, selection_issue_id(entry))
         ir.async_delete_issue(hass, DOMAIN, levy_issue_id(entry))
+        ir.async_delete_issue(hass, DOMAIN, percent_issue_id(entry))
     return unload_ok
 
 
@@ -113,3 +115,4 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     ir.async_delete_issue(hass, DOMAIN, manual_issue_id(entry))
     ir.async_delete_issue(hass, DOMAIN, selection_issue_id(entry))
     ir.async_delete_issue(hass, DOMAIN, levy_issue_id(entry))
+    ir.async_delete_issue(hass, DOMAIN, percent_issue_id(entry))
