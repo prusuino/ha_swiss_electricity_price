@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
+import pytest
+
 from custom_components.elcom_tariffs.coordinator import (
     ElcomTariffCoordinator,
     _parse_hhmm,
@@ -114,6 +116,19 @@ def test_prices_entered_in_rappen_are_read_as_such():
 def test_decode_tariff_file():
     assert decode_tariff_file(b'\xef\xbb\xbf{"a": 1}') == {"a": 1}
     assert decode_tariff_file('{"name": "Zürich"}'.encode("cp1252")) == {"name": "Zürich"}
+
+
+def test_decode_tariff_file_two_documents():
+    """IWB writes next year's and this year's file one after the other."""
+    body = (
+        b'{"dsoName": "IWB", "tariffs": [{"tariffName": "A", "startDate": "2027-01-01"}]}\r\n'
+        b'{"dsoName": "IWB", "tariffs": [{"tariffName": "A", "startDate": "2026-01-01"}]}\r\n'
+    )
+    data = decode_tariff_file(body)
+    assert data["dsoName"] == "IWB"
+    assert [t["startDate"] for t in data["tariffs"]] == ["2027-01-01", "2026-01-01"]
+    with pytest.raises(ValueError):
+        decode_tariff_file(b"  ")
 
 
 def test_validity_selection():

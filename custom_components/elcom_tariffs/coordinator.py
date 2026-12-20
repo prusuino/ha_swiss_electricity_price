@@ -340,8 +340,44 @@ def decode_tariff_file(body: bytes) -> dict[str, Any]:
     except UnicodeDecodeError:
         _LOGGER.warning("Tariff file is not UTF-8, reading it as Windows-1252")
         text = body.decode("cp1252", errors="replace")
-    data: dict[str, Any] = json.loads(text)
+    documents = _json_documents(text)
+    data: dict[str, Any] = documents[0]
+    if len(documents) > 1:
+        # IWB (12/2026) writes next year's file and this year's one after
+        # the other into one file, each a complete document of its own.
+        # Their records are joined; the one valid today is picked later,
+        # as for a single file holding both years.
+        _LOGGER.debug("Tariff file holds %s JSON documents, joining their records", len(documents))
+        data = dict(data)
+        for extra in documents[1:]:
+            if not isinstance(extra, dict):
+                continue
+            for key, value in extra.items():
+                if isinstance(value, list) and isinstance(data.get(key), list):
+                    data[key] = [*data[key], *value]
+                else:
+                    data.setdefault(key, value)
     return data
+
+
+def _json_documents(text: str) -> list[Any]:
+    """All JSON documents in the text, one after the other. Almost always
+    one; json.loads refuses a second one with "Extra data"."""
+    decoder = json.JSONDecoder()
+    documents: list[Any] = []
+    index = 0
+    end = len(text)
+    while True:
+        while index < end and text[index].isspace():
+            index += 1
+        if index >= end:
+            break
+        document, index = decoder.raw_decode(text, index)
+        documents.append(document)
+    if not documents:
+        # Same error an empty file gave before.
+        json.loads(text)
+    return documents
 
 
 class _ElcomBaseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
