@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.4 — 2026-12-21
+
+- **Fixed: IWB (Industrielle Werke Basel) could not be set up.** The file IWB publishes holds two complete JSON documents one after the other, next year's tariffs and this year's, and reading it stopped at the second. Such a file is now read as a whole and the records valid today are used, as for any file holding two years. Thanks to showup in the Home Assistant community forum for asking about IWB.
+
 ## 1.17.3 — 2026-12-19
 
 - **Fixed: a municipality without a levy could not be chosen.** An operator's file names only the municipalities that have an entry under municipal levies. WWZ lists four of its eleven; a customer in Zug, Baar or Cham had to pick one of the four and got its levy. The list of municipalities now ends with *My municipality is not listed (no municipal levy)*, at setup and under **Configure**. Thanks to @rolandsteinmeyer for the report ([#12](https://github.com/prusuino/ha_swiss_electricity_price/issues/12)).
