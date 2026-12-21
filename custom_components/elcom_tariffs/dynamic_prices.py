@@ -13,6 +13,19 @@ the one the VSE tariff format defines:
                  "electricity": [{"unit": "CHF_kWh", "value": 0.12}],
                  "integrated": [...]}, ...]}
 
+From version 2.0.1 of the format (Groupe E, API v3, from 2027) a component
+is an object instead of a list, with the price per kWh under `energy`:
+
+    "grid": {"energy": {"unit": "CHF/kWh", "value": 0.0881},
+             "tariff_name": "vario_grid"}
+
+Both shapes are read. In that version `grid` is the grid price with the
+system services only; the grid price with all national levies, which is
+what `grid` was before, is called `dso`. Checked on Groupe E's own
+example, 1 January 2026 23:45: `grid` 0.1157 in the old answer, `dso`
+0.1157 and `grid` 0.0881 in the new one. A grid product therefore takes
+`dso` where a period has it, so its price is the same in both versions.
+
 The integration reads the component that belongs to the product's own type
 (`grid` for a grid product, `electricity` for an energy product) and puts
 it where a product with price windows has its rate, so the combined price,
@@ -34,6 +47,10 @@ from aiohttp import ClientSession, ClientTimeout
 
 # The answer's component for a product of a given type in the tariff file.
 COMPONENTS = {"electricity": "electricity", "grid": "grid"}
+
+# The names a component may have in the answer, the first one a period
+# carries counts (see the module text for `dso`).
+_ANSWER_KEYS = {"grid": ("dso", "grid")}
 
 # The level key of a product priced by the quarter-hour (see localization.py).
 LEVEL_DYNAMIC = "dynamic"
@@ -203,7 +220,13 @@ def _timestamp(value: object) -> datetime | None:
 
 def _kwh_price(component: object) -> float | None:
     """The CHF/kWh figure of one component; its other figures (a base
-    price per month, `CHF_m`) are not a price per kWh."""
+    price per month, `CHF_m`) are not a price per kWh. Version 2.0.1 of the
+    format gives a component as an object whose `energy` holds the figure
+    (see the module text); a list as before is read as before."""
+    if isinstance(component, dict):
+        component = component.get("energy") if "unit" not in component else [component]
+        if isinstance(component, dict):
+            component = [component]
     if not isinstance(component, list):
         return None
     for item in component:
@@ -230,7 +253,7 @@ def parse_slots(payload: object, component: str) -> list[dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         start, end = _timestamp(item.get("start_timestamp")), _timestamp(item.get("end_timestamp"))
-        value = _kwh_price(item.get(component))
+        value = next((_kwh_price(item[key]) for key in _ANSWER_KEYS.get(component, (component,)) if key in item), None)
         if start is None or end is None or end <= start or value is None:
             continue
         slots[start] = {"start": start, "end": end, "rp_kwh": round(value * 100, 4)}

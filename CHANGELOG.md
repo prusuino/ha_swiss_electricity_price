@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.5 — 2026-12-21
+
+- **Dynamic prices: the new answer format is read as well.** From 2027 Groupe E publishes its Vario prices at a new address (API v3) in version 2.0.1 of the common tariff format. There a price component is an object with the price per kWh under `energy` instead of a list, and the grid price with the national levies, until now `grid`, is called `dso`. Both shapes are read, and a grid product takes `dso` where the answer has it, so the price is the same before and after an operator's tariff file switches to the new address. Nothing changes for the present address, which Groupe E keeps running until 1 April 2027; the attributes `raw_today` and `raw_tomorrow` are as before. Thanks to @roberto-bonuccelli for the notice ([#13](https://github.com/prusuino/ha_swiss_electricity_price/issues/13)).
+
 ## 1.17.4 — 2026-12-21
 
 - **Fixed: IWB (Industrielle Werke Basel) could not be set up.** The file IWB publishes holds two complete JSON documents one after the other, next year's tariffs and this year's, and reading it stopped at the second. Such a file is now read as a whole and the records valid today are used, as for any file holding two years. Thanks to showup in the Home Assistant community forum for asking about IWB.

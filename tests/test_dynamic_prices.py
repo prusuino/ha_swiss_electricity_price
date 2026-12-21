@@ -154,6 +154,43 @@ def test_what_cannot_be_read_is_left_out_of_the_answer():
         assert parse_slots(nothing, "grid") == []
 
 
+def test_a_component_given_as_an_object_is_read_too():
+    """Format 2.0.1 (Groupe E, API v3): the price per kWh sits under `energy`."""
+    def period(start: str, end: str, **components: object) -> dict[str, object]:
+        return {"start_timestamp": f"2027-01-01T{start}:00+01:00", "end_timestamp": f"2027-01-01T{end}:00+01:00", **components}
+
+    payload = {"publication_timestamp": "2026-12-31T15:00:00+01:00", "prices": [
+        period("00:00", "00:15", grid={"energy": {"unit": "CHF/kWh", "value": 0.0881}, "tariff_name": "vario_grid"},
+               dso={"energy": {"unit": "CHF/kWh", "value": 0.1181}}, integrated={"energy": {"unit": "CHF/kWh", "value": 0.2381}}),
+        period("00:15", "00:30", grid={"energy": [{"unit": "CHF_m", "value": 3}, {"unit": "CHF/kWh", "value": "-0.01"}]}),
+        period("00:30", "00:45", grid={"unit": "CHF_kWh", "value": 0.07}),
+        # nothing that is a price per kWh
+        period("00:45", "01:00", grid={"tariff_name": "vario_grid"}),
+        period("01:00", "01:15", grid={"energy": {"unit": "CHF/kW", "value": 4}}),
+        period("01:15", "01:30", grid={"energy": {"unit": "CHF/kWh", "value": None}}),
+        period("01:30", "01:45", grid={"energy": "0.1"}),
+        # the old shape beside the new one
+        period("01:45", "02:00", grid=[{"unit": "CHF_kWh", "value": 0.0708}]),
+    ]}
+    # the first period has `dso`, the grid price with the national levies: that is what `grid` was before
+    assert [slot["rp_kwh"] for slot in parse_slots(payload, "grid")] == [11.81, -1.0, 7.0, 7.08]
+    # only the product's own component is read, never the operator's sum with the energy
+    assert parse_slots(payload, "electricity") == []
+
+
+def test_the_grid_price_is_the_same_in_both_versions_of_the_format():
+    """Groupe E's own example, one quarter of an hour in both answers."""
+    when = {"start_timestamp": "2026-01-01T22:45:00+00:00", "end_timestamp": "2026-01-01T23:00:00+00:00"}
+    old = {"prices": [{**when, "grid": [{"unit": "CHF_kWh", "value": 0.1157}], "integrated": [{"unit": "CHF_kWh", "value": 0.2352}]}]}
+    new = {"prices": [{**when,
+                       "grid": {"energy": {"unit": "CHF/kWh", "value": 0.0881}, "tariff_name": "vario"},
+                       "dso": {"base": {"unit": "CHF/y", "value": 110.4}, "energy": {"unit": "CHF/kWh", "value": 0.1157}, "tariff_name": "vario"}}]}
+    assert parse_slots(old, "grid") == parse_slots(new, "grid")
+    assert parse_slots(new, "grid")[0]["rp_kwh"] == 11.57
+    # a period whose `dso` cannot be read has no price: the lower `grid` figure is not taken in its place
+    assert parse_slots({"prices": [{**when, "grid": new["prices"][0]["grid"], "dso": {"tariff_name": "vario"}}]}, "grid") == []
+
+
 def test_the_price_of_a_moment():
     slots = parse_slots(published("2026-12-02", grid=rising), "grid")
     assert slot_at(slots, at("2026-12-02 10:07:00"))["rp_kwh"] == 9.0
