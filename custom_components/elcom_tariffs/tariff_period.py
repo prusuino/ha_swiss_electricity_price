@@ -124,7 +124,7 @@ def next_selection_change(tariffs: list[dict[str, Any]], today: date) -> date | 
             continue
         if start > today:
             days.append(start)
-        if end is not None and end >= today:
+        if end is not None and today <= end < date.max:  # 9999-12-31: no end
             days.append(end + timedelta(days=1))
     return min(days) if days else None
 

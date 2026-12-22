@@ -309,6 +309,7 @@ def test_the_day_the_selection_changes():
     assert next_selection_change([b, a, fee, feed_in, {"tariffType": "grid"}], today) == date(2027, 1, 1)
     assert next_selection_change([a, b], date(2027, 1, 1)) == date(2028, 1, 1)
     assert next_selection_change([a], date(2027, 1, 1)) is None
+    assert next_selection_change([{**a, "endDate": "9999-12-31"}], today) is None
     # the prices ran out while the fee is still valid: that is not a current file
     assert select_current_tariffs([a, fee], date(2027, 1, 2)) == ([a, fee], "expired")
     # a levy that ended while the prices go on was dropped
