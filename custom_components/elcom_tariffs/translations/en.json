@@ -12,7 +12,7 @@
       },
       "location": {
         "title": "{operator}",
-        "description": "Choose your municipality, and your energy and grid tariff product, exactly as published by {operator}. Pick both separately (rather than one combined \"tariff\") since operators do not always name or categorize their energy and grid products the same way. Leave \"Grid tariff already includes the federal levies\" ticked if the operator's grid price already contains the federal grid surcharge (Art. 35 EnG), system services, electricity reserve and solidarity surcharge — this is what the official tariff format prescribes and what e.g. BKW publishes. Some operators publish the grid price without them and list the levies separately on the bill: untick it then, and 3.03 Rp/kWh are added. Compare the resulting price with one bill; the amount stays adjustable afterwards. If your municipality is not in the list, choose the last entry: operators often name only the municipalities that charge a levy, and no municipal levy is added then.",
+        "description": "Choose your municipality, and your energy and grid tariff product, exactly as published by {operator}. Pick both separately (rather than one combined \"tariff\") since operators do not always name or categorize their energy and grid products the same way. Leave \"Grid tariff already includes the federal levies\" ticked if the operator's grid price already contains the federal grid surcharge (Art. 35 EnG), system services, electricity reserve and solidarity surcharge — this is what the official tariff format prescribes and what e.g. BKW publishes. Some operators publish the grid price without them and list the levies separately on the bill: untick it then, and {levies} Rp/kWh are added. Compare the resulting price with one bill; the amount stays adjustable afterwards. If your municipality is not in the list, choose the last entry: operators often name only the municipalities that charge a levy, and no municipal levy is added then.",
         "data": {
           "municipality": "Municipality",
           "energy_product": "Energy tariff product",
@@ -191,6 +191,10 @@
     "municipal_levy_percent": {
       "title": "{operator}: the municipal levy of {municipality} is a percentage and not in the price",
       "description": "The tariff file of {operator} gives the municipal levy of {municipality} as a percentage, without an amount per kWh: \"{comment}\". A percentage of the grid charges cannot be turned into a fixed price per kWh from the file, so the combined price sensors of this entry do not contain this levy and are lower than your bill by it. Nothing is wrong with your setup; this notice only says what is missing. You can ignore it."
+    },
+    "dynamic_address_shared": {
+      "title": "{operator}: the prices of {product} cannot be told",
+      "description": "The tariff file of {operator} gives the dynamic tariff {product} the same address for its prices as another tariff. The address answers for one of them only, and nothing in the file says which. The prices are therefore no longer read, and the combined price of this entry is unknown rather than possibly that of another tariff. The notice goes away by itself once the operator corrects the file. Until then you can choose another tariff in the entry's Configure dialog."
     }
   },
   "services": {

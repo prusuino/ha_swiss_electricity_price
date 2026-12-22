@@ -12,7 +12,7 @@
       },
       "location": {
         "title": "{operator}",
-        "description": "Wähle deine Gemeinde sowie dein Energie- und Netz-Tarifprodukt, genau wie von {operator} veröffentlicht. Beide werden separat gewählt (statt ein kombinierter \"Tarif\"), da Betreiber ihre Energie- und Netz-Produkte nicht immer gleich benennen oder einordnen. Lass „Netztarif enthält die Bundesabgaben bereits“ angehakt, wenn der Netzpreis des Betreibers Netzzuschlag (Art. 35 EnG), Systemdienstleistungen, Stromreserve und Solidaritätszuschlag schon enthält – so sieht es das offizielle Tarifformat vor, und z. B. BKW publiziert so. Manche Betreiber publizieren den Netzpreis ohne diese Abgaben und weisen sie auf der Rechnung separat aus: dann Häkchen entfernen, es werden 3.03 Rp/kWh dazugerechnet. Vergleiche den Preis mit einer Rechnung; der Betrag bleibt danach einstellbar. Steht Ihre Gemeinde nicht in der Liste, wählen Sie den letzten Eintrag: Betreiber führen oft nur die Gemeinden auf, die eine Abgabe erheben; dann wird keine Gemeindeabgabe dazugerechnet.",
+        "description": "Wähle deine Gemeinde sowie dein Energie- und Netz-Tarifprodukt, genau wie von {operator} veröffentlicht. Beide werden separat gewählt (statt ein kombinierter \"Tarif\"), da Betreiber ihre Energie- und Netz-Produkte nicht immer gleich benennen oder einordnen. Lass „Netztarif enthält die Bundesabgaben bereits“ angehakt, wenn der Netzpreis des Betreibers Netzzuschlag (Art. 35 EnG), Systemdienstleistungen, Stromreserve und Solidaritätszuschlag schon enthält – so sieht es das offizielle Tarifformat vor, und z. B. BKW publiziert so. Manche Betreiber publizieren den Netzpreis ohne diese Abgaben und weisen sie auf der Rechnung separat aus: dann Häkchen entfernen, es werden {levies} Rp/kWh dazugerechnet. Vergleiche den Preis mit einer Rechnung; der Betrag bleibt danach einstellbar. Steht Ihre Gemeinde nicht in der Liste, wählen Sie den letzten Eintrag: Betreiber führen oft nur die Gemeinden auf, die eine Abgabe erheben; dann wird keine Gemeindeabgabe dazugerechnet.",
         "data": {
           "municipality": "Gemeinde",
           "energy_product": "Energie-Tarifprodukt",
@@ -191,6 +191,10 @@
     "municipal_levy_percent": {
       "title": "{operator}: Die Gemeindeabgabe von {municipality} ist ein Prozentsatz und fehlt im Preis",
       "description": "Die Tarifdatei von {operator} gibt die Gemeindeabgabe von {municipality} als Prozentsatz an, ohne Betrag pro kWh: «{comment}». Ein Prozentsatz der Netzkosten lässt sich aus der Datei nicht in einen festen Preis pro kWh umrechnen. Die Gesamtpreis-Sensoren dieses Eintrags enthalten diese Abgabe deshalb nicht und liegen um sie tiefer als Ihre Rechnung. An Ihrer Einrichtung ist nichts falsch; dieser Hinweis sagt nur, was fehlt. Sie können ihn ignorieren."
+    },
+    "dynamic_address_shared": {
+      "title": "{operator}: die Preise von {product} sind nicht bestimmbar",
+      "description": "Die Tarifdatei von {operator} nennt für den dynamischen Tarif {product} dieselbe Preisadresse wie für einen anderen Tarif. Die Adresse liefert nur die Preise von einem der beiden, und die Datei sagt nicht, von welchem. Die Preise werden deshalb nicht mehr gelesen, und der Gesamtpreis dieses Eintrags ist unbekannt statt womöglich der eines anderen Tarifs. Der Hinweis verschwindet von selbst, sobald der Betreiber die Datei korrigiert. Bis dahin lässt sich im Dialog „Konfigurieren“ des Eintrags ein anderer Tarif wählen."
     }
   },
   "services": {

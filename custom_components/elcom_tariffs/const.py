@@ -79,9 +79,15 @@ DEFAULT_MANUAL_HIGH_FROM = "06:00"
 DEFAULT_MANUAL_HIGH_TO = "22:00"
 DEFAULT_MANUAL_HIGH_WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr"]
 
-# National electricity levies (grid surcharge Art. 35 EnG 2.30, system services
-# 0.27, electricity reserve 0.41, solidarity surcharge 0.05 — 2026 figures), in
-# Rp/kWh. The VSE tariff format defines the "grid" price as *including* these,
+# The year the entry's national levies were last checked against
+# NATIONAL_LEVIES_RP (see levies.py); absent on entries from 2026.
+CONF_NATIONAL_LEVIES_YEAR = "national_levies_year"
+
+# National electricity levies in Rp/kWh by year, as set by the Confederation
+# and Swissgrid: grid surcharge Art. 35 EnG 2.30 in both years, system services
+# 0.27 / 0.19, electricity reserve 0.41 / 0.17, solidarity surcharge 0.05 / 0.19.
+NATIONAL_LEVIES_RP = {2026: 3.03, 2027: 2.85}
+# The VSE tariff format defines the "grid" price as *including* these,
 # and operators such as BKW publish it that way; others publish the grid price
 # net of them and list the levies separately on the bill. Which one applies is
 # chosen at setup (CONF_GRID_INCLUDES_LEVIES); this is the amount added when

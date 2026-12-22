@@ -144,19 +144,23 @@ async def test_an_automatic_and_a_manual_entry_of_one_operator_do_not_collide(ha
     assert value_of(hass, f"sensor.{MANUAL_PREFIX}_price_current") == 0.30268
 
 
-async def test_a_failed_daily_fetch_makes_the_entities_unavailable_until_it_works_again(
+async def test_a_failed_daily_fetch_leaves_the_prices_as_last_read(
     hass: HomeAssistant, wednesday_morning, operator_host, caplog
 ) -> None:
     entry = await setup_entry(hass, automatic_entry())
     file = operator_host.files[TARIFF_URL]
     operator_host.files[TARIFF_URL] = OSError("HTTP 503")
     await refresh(hass, entry)
-    assert state_of(hass, PRICE).state == STATE_UNAVAILABLE
+    assert value_of(hass, PRICE) == 0.25944
+    assert entry.runtime_data.data["read_problem"] == "Operator tariff data unreachable: HTTP 503"
     assert state_of(hass, f"number.{PREFIX}_vat_percent").state == "8.1"  # an option, not fetched
-    assert "Operator tariff data unreachable: HTTP 503" in caplog.text
+    await refresh(hass, entry)
+    assert caplog.text.count("Operator tariff data unreachable: HTTP 503; using the tariff file as last read") == 1
 
     operator_host.files[TARIFF_URL] = file
     await refresh(hass, entry)
+    assert entry.runtime_data.data["read_problem"] is None
+    assert caplog.text.count("is being read again") == 1
     assert value_of(hass, PRICE) == 0.25944
 
 

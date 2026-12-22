@@ -12,7 +12,7 @@
       },
       "location": {
         "title": "{operator}",
-        "description": "Scegli il tuo comune e i tuoi prodotti tariffari energia e rete, esattamente come pubblicati da {operator}. Vengono scelti separatamente (invece di un'unica \"tariffa\" combinata), poiché gli operatori non denominano né classificano sempre allo stesso modo i loro prodotti energia e rete. Lascia selezionato « La tariffa di rete include già gli oneri federali » se il prezzo di rete dell'operatore contiene già il supplemento di rete (art. 35 LEne), i servizi di sistema, la riserva di energia elettrica e il supplemento di solidarietà – è quanto prevede il formato tariffario ufficiale, e ad es. BKW pubblica così. Alcuni operatori pubblicano il prezzo di rete senza questi oneri e li fatturano separatamente: in tal caso togli il segno di spunta, vengono aggiunti 3.03 ct./kWh. Confronta il prezzo risultante con una fattura; l'importo resta modificabile in seguito. Se il suo comune non è nell'elenco, scelga l'ultima voce: i gestori indicano spesso solo i comuni che riscuotono un tributo, e in tal caso non viene aggiunto alcun tributo comunale.",
+        "description": "Scegli il tuo comune e i tuoi prodotti tariffari energia e rete, esattamente come pubblicati da {operator}. Vengono scelti separatamente (invece di un'unica \"tariffa\" combinata), poiché gli operatori non denominano né classificano sempre allo stesso modo i loro prodotti energia e rete. Lascia selezionato « La tariffa di rete include già gli oneri federali » se il prezzo di rete dell'operatore contiene già il supplemento di rete (art. 35 LEne), i servizi di sistema, la riserva di energia elettrica e il supplemento di solidarietà – è quanto prevede il formato tariffario ufficiale, e ad es. BKW pubblica così. Alcuni operatori pubblicano il prezzo di rete senza questi oneri e li fatturano separatamente: in tal caso togli il segno di spunta, vengono aggiunti {levies} ct./kWh. Confronta il prezzo risultante con una fattura; l'importo resta modificabile in seguito. Se il suo comune non è nell'elenco, scelga l'ultima voce: i gestori indicano spesso solo i comuni che riscuotono un tributo, e in tal caso non viene aggiunto alcun tributo comunale.",
         "data": {
           "municipality": "Comune",
           "energy_product": "Prodotto tariffario energia",
@@ -191,6 +191,10 @@
     "municipal_levy_percent": {
       "title": "{operator}: il tributo comunale di {municipality} è una percentuale e manca nel prezzo",
       "description": "Il file tariffario di {operator} indica il tributo comunale di {municipality} come percentuale, senza importo per kWh: «{comment}». Una percentuale dei costi di rete non può essere convertita in un prezzo fisso per kWh a partire dal file. I sensori del prezzo totale di questa voce non contengono quindi questo tributo e risultano inferiori alla fattura di tale importo. La configurazione è corretta; questo avviso indica solo che cosa manca. Può ignorarlo."
+    },
+    "dynamic_address_shared": {
+      "title": "{operator}: i prezzi di {product} non sono determinabili",
+      "description": "Il file tariffario di {operator} indica per la tariffa dinamica {product} lo stesso indirizzo dei prezzi di un'altra tariffa. L'indirizzo risponde solo per una delle due, e il file non dice per quale. I prezzi non vengono quindi più letti, e il prezzo totale di questa voce è sconosciuto anziché, forse, quello di un'altra tariffa. L'avviso scompare da solo quando il gestore corregge il file. Fino ad allora si può scegliere un'altra tariffa nella finestra « Configura » della voce."
     }
   },
   "services": {

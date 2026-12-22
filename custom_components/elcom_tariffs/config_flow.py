@@ -81,6 +81,7 @@ from .directory import (
     async_verify_direct_links,
 )
 from .dynamic_prices import COMPONENTS, async_fetch_slots, dynamic_url, is_dynamic, shared_address
+from .levies import national_levies_of
 from .localization import t
 from .municipal_levy import choice_records, is_levy_product, needs_choice, offers_choice, record_labels
 from .tariff_period import select_current_tariffs
@@ -473,7 +474,10 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         energy_products = _list_products(self._raw, "electricity")
         grid_products = _list_products(self._raw, "grid")
         errors: dict[str, str] = {}
-        placeholders = {"operator": self._selected["name"]}
+        placeholders = {
+            "operator": self._selected["name"],
+            "levies": f"{national_levies_of(dt_util.now().year):.2f}",
+        }
 
         if user_input is not None:
             # A dynamic product the file gives the address of another one:
@@ -521,7 +525,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
                     # the federal levies, so nothing is added on top in that
                     # case; operators publishing a net grid price get the
                     # published levy total added. Adjustable later either way.
-                    CONF_NATIONAL_LEVIES_RP: 0.0 if grid_includes_levies else DEFAULT_NATIONAL_LEVIES_RP,
+                    CONF_NATIONAL_LEVIES_RP: 0.0 if grid_includes_levies else national_levies_of(dt_util.now().year),
                     CONF_VAT_PERCENT: DEFAULT_VAT_PERCENT,
                     CONF_VAT_EXEMPT_LEVIES_RP: DEFAULT_VAT_EXEMPT_LEVIES_RP,
                 },
@@ -669,7 +673,7 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
                         CONF_MANUAL_GRID_FEE_CHF: user_input.get(CONF_MANUAL_GRID_FEE_CHF),
                     },
                     options={
-                        CONF_NATIONAL_LEVIES_RP: DEFAULT_NATIONAL_LEVIES_RP,
+                        CONF_NATIONAL_LEVIES_RP: national_levies_of(dt_util.now().year),
                         CONF_VAT_PERCENT: DEFAULT_VAT_PERCENT,
                         CONF_VAT_EXEMPT_LEVIES_RP: DEFAULT_VAT_EXEMPT_LEVIES_RP,
                     },

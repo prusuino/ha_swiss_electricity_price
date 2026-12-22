@@ -74,10 +74,13 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
             "registered_url": data.get("registered_url"),
             "tariff_url": data.get("tariff_url"),
             "last_checked": data.get("last_checked"),
+            # Why the last read failed, when the file as last read is in use.
+            "read_problem": data.get("read_problem"),
             "tariff_valid_from": data.get("tariff_valid_from"),
             "tariff_valid_to": data.get("tariff_valid_to"),
             "tariff_period_end": data.get("tariff_period_end"),
             "tariff_selection": data.get("tariff_selection"),
+            "selection_changes": data.get("selection_changes"),
             "energy_products": _product_summary(data.get("energy", {})),
             "grid_products": _product_summary(data.get("grid", {})),
             "metering": data.get("metering", {}),

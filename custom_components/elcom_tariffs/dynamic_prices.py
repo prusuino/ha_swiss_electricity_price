@@ -111,7 +111,10 @@ def dynamic_url(record: dict[str, Any]) -> str | None:
     url = url.strip()
     if "://" not in url:
         url = "https://" + url
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
     if parts.scheme not in ("http", "https") or not parts.netloc:
         return None
     return url
@@ -261,10 +264,12 @@ def parse_slots(payload: object, component: str) -> list[dict[str, Any]]:
 
 
 def merge_slots(old: list[dict[str, Any]], new: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
-    """The new periods, plus those of the earlier read that have not ended
-    yet and are no longer in the answer — one operator switches its answer
-    to the next day as soon as that is published."""
-    merged = {slot["start"]: slot for slot in old if slot["end"] > now}
+    """The new periods, plus those of the earlier read from today on that
+    are no longer in the answer — one operator switches its answer to the
+    next day as soon as that is published. The hours of today that are over
+    stay as well: they belong to today's curve, minimum and maximum."""
+    start_of_today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    merged = {slot["start"]: slot for slot in old if slot["end"] > start_of_today}
     merged.update({slot["start"]: slot for slot in new})
     return [merged[start] for start in sorted(merged)]
 

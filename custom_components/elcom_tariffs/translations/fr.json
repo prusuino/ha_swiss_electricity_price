@@ -12,7 +12,7 @@
       },
       "location": {
         "title": "{operator}",
-        "description": "Choisissez votre commune ainsi que votre produit tarifaire énergie et réseau, tels que publiés par {operator}. Les deux sont choisis séparément (plutôt qu'un \"tarif\" combiné), car les opérateurs ne nomment ni ne classent toujours leurs produits énergie et réseau de la même façon. Laissez « Le tarif réseau inclut déjà les redevances fédérales » coché si le prix réseau de l'opérateur contient déjà le supplément réseau (art. 35 LEne), les services-système, la réserve d'électricité et le supplément de solidarité – c'est ce que prévoit le format tarifaire officiel, et BKW par exemple publie ainsi. Certains opérateurs publient le prix réseau sans ces redevances et les facturent séparément : décochez alors la case, 3.03 ct./kWh sont ajoutés. Comparez le prix obtenu avec une facture ; le montant reste modifiable ensuite. Si votre commune ne figure pas dans la liste, choisissez la dernière entrée : les gestionnaires ne mentionnent souvent que les communes qui perçoivent une redevance, et aucune redevance communale n'est alors ajoutée.",
+        "description": "Choisissez votre commune ainsi que votre produit tarifaire énergie et réseau, tels que publiés par {operator}. Les deux sont choisis séparément (plutôt qu'un \"tarif\" combiné), car les opérateurs ne nomment ni ne classent toujours leurs produits énergie et réseau de la même façon. Laissez « Le tarif réseau inclut déjà les redevances fédérales » coché si le prix réseau de l'opérateur contient déjà le supplément réseau (art. 35 LEne), les services-système, la réserve d'électricité et le supplément de solidarité – c'est ce que prévoit le format tarifaire officiel, et BKW par exemple publie ainsi. Certains opérateurs publient le prix réseau sans ces redevances et les facturent séparément : décochez alors la case, {levies} ct./kWh sont ajoutés. Comparez le prix obtenu avec une facture ; le montant reste modifiable ensuite. Si votre commune ne figure pas dans la liste, choisissez la dernière entrée : les gestionnaires ne mentionnent souvent que les communes qui perçoivent une redevance, et aucune redevance communale n'est alors ajoutée.",
         "data": {
           "municipality": "Commune",
           "energy_product": "Produit tarifaire énergie",
@@ -191,6 +191,10 @@
     "municipal_levy_percent": {
       "title": "{operator} : la redevance communale de {municipality} est un pourcentage et manque dans le prix",
       "description": "Le fichier tarifaire de {operator} indique la redevance communale de {municipality} sous forme de pourcentage, sans montant par kWh : « {comment} ». Un pourcentage des frais de réseau ne peut pas être converti en prix fixe par kWh à partir du fichier. Les capteurs de prix total de cette entrée ne contiennent donc pas cette redevance et sont inférieurs à votre facture de ce montant. Votre configuration est correcte ; cet avis indique seulement ce qui manque. Vous pouvez l'ignorer."
+    },
+    "dynamic_address_shared": {
+      "title": "{operator} : les prix de {product} ne peuvent pas être déterminés",
+      "description": "Le fichier tarifaire de {operator} indique pour le tarif dynamique {product} la même adresse de prix que pour un autre tarif. L'adresse ne répond que pour l'un des deux, et le fichier ne dit pas lequel. Les prix ne sont donc plus lus, et le prix total de cette entrée est inconnu plutôt que, peut-être, celui d'un autre tarif. L'avis disparaît de lui-même dès que le gestionnaire corrige le fichier. D'ici là, un autre tarif peut être choisi dans la boîte de dialogue « Configurer » de l'entrée."
     }
   },
   "services": {

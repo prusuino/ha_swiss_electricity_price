@@ -45,7 +45,22 @@ PriceAt = Callable[[datetime], tuple[float | None, str | None]]
 _CHANGE_HORIZON = timedelta(days=400)
 
 
-def combined_price_at(energy: dict[str, Any], grid: dict[str, Any], municipality_rp: float, levies: Levies) -> PriceAt:
+def municipal_rate(data: dict[str, Any], municipality: str) -> Callable[[datetime], float]:
+    """The municipal levy (Rp/kWh) on the entry's price as a function of
+    time: today's, and from the day the file's next set applies that one's
+    (today's stays where the next set does not name the municipality)."""
+    today_rp = (levy_of_entry(data, municipality) or {}).get("rp_kwh") or 0.0
+    following = data.get("following")
+    next_levy = levy_of_entry(following, municipality) if following else None
+    if following is None or next_levy is None:
+        return lambda _when: today_rp
+    next_rp = next_levy.get("rp_kwh") or 0.0
+    return lambda when: next_rp if when >= following["from"] else today_rp
+
+
+def combined_price_at(
+    energy: dict[str, Any], grid: dict[str, Any], municipality_rp: Callable[[datetime], float], levies: Levies
+) -> PriceAt:
     """The automatic entry's combined price (energy + grid rate active at
     the moment, municipality levy, the levies and VAT) as a function of
     time — the same arithmetic as the combined-price sensor's state. The
@@ -58,7 +73,7 @@ def combined_price_at(energy: dict[str, Any], grid: dict[str, Any], municipality
             # A dynamic product without a published price for that moment:
             # no price, rather than one that lacks a part.
             return None, level
-        return levies.total_chf(energy_rp, grid_rp, municipality_rp or 0, when=when), level
+        return levies.total_chf(energy_rp, grid_rp, municipality_rp(when), when=when), level
 
     return price_at
 
@@ -73,8 +88,10 @@ def hour_mean(price_at: PriceAt) -> PriceAt:
     hourly curve of the actions; None when a quarter has no price yet."""
 
     def mean_at(when: datetime) -> tuple[float | None, str | None]:
-        start = when.replace(minute=0, second=0, microsecond=0)
-        quarters = [price_at(start + QUARTER * index) for index in range(4)]
+        # Stepped in UTC, so that the hour that comes twice in autumn is
+        # told apart from its repetition.
+        start = when.replace(minute=0, second=0, microsecond=0).astimezone(timezone.utc)
+        quarters = [price_at((start + QUARTER * index).astimezone(when.tzinfo)) for index in range(4)]
         values = [value for value, _level in quarters if value is not None]
         if len(values) < len(quarters):
             return None, quarters[0][1]
@@ -126,10 +143,10 @@ def entry_price_at(coordinator: DataUpdateCoordinator[dict[str, Any]], entry: Co
     grid = data.get("grid", {}).get(entry.data.get(CONF_GRID_PRODUCT))
     if not energy or not grid:
         return None
-    levy = levy_of_entry(data, entry.data.get(CONF_MUNICIPALITY, ""))
-    if levy is None:
+    municipality = entry.data.get(CONF_MUNICIPALITY, "")
+    if levy_of_entry(data, municipality) is None:
         return None
-    return combined_price_at(energy, grid, levy.get("rp_kwh") or 0.0, levies), [energy, grid]
+    return combined_price_at(energy, grid, municipal_rate(data, municipality), levies), [energy, grid]
 
 
 def entry_level_product(coordinator: DataUpdateCoordinator[dict[str, Any]], entry: ConfigEntry) -> dict[str, Any] | None:
@@ -250,7 +267,7 @@ def schedule_attributes(price_at: PriceAt, products: list[dict[str, Any]], now: 
         "min_today": min(values) if values else None,
         "max_today": max(values) if values else None,
         "avg_today": round(sum(values) / len(values), 5) if values else None,
-        "price_next_hour": price_at(now + timedelta(hours=1))[0],
+        "price_next_hour": price_at((now.astimezone(timezone.utc) + timedelta(hours=1)).astimezone(now.tzinfo))[0],
         "next_change": change.isoformat() if change else None,
         "next_price": next_value,
         "next_level_key": next_level,

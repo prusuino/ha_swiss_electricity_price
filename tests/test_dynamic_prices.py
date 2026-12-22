@@ -53,8 +53,8 @@ def published(day: str, quarters: int = 96, **components) -> dict:
     start = at(f"{day} 00:00:00")
     prices = []
     for index in range(quarters):
-        begin = (start.astimezone(timezone.utc) + QUARTER * index).astimezone(ZURICH)
-        item = {"start_timestamp": begin.isoformat(), "end_timestamp": (begin + QUARTER).isoformat()}
+        begin, end = ((start.astimezone(timezone.utc) + QUARTER * i).astimezone(ZURICH) for i in (index, index + 1))
+        item = {"start_timestamp": begin.isoformat(), "end_timestamp": end.isoformat()}
         for name, value in components.items():
             item[name] = [{"unit": "CHF_m", "value": 3.0}, {"unit": "CHF_kWh", "value": round(value(index), 6)}]
         prices.append(item)
@@ -202,20 +202,21 @@ def test_the_price_of_a_moment():
     assert slot_at(slots[:40] + slots[44:], at("2026-12-02 10:20:00")) is None
 
 
-def test_periods_of_an_earlier_read_stay_until_they_have_ended():
+def test_the_periods_of_today_stay_when_the_answer_no_longer_has_them():
     today = parse_slots(published("2026-12-02", grid=rising), "grid")
     tomorrow = parse_slots(published("2026-12-03", grid=lambda index: 0.2), "grid")
     now = at("2026-12-02 23:40:00")
     merged = merge_slots(today, tomorrow, now)
-    # the operator's answer has switched to tomorrow: the quarter that is running is kept, what is over is dropped
-    assert merged[0]["start"] == at("2026-12-02 23:30:00")
-    assert len(merged) == 2 + 96
+    # the operator's answer has switched to tomorrow: today's curve stays whole
+    assert merged[0]["start"] == at("2026-12-02 00:00:00")
+    assert len(merged) == 96 + 96
     assert slot_at(merged, now)["rp_kwh"] == 14.4
     # a newer price for the same period replaces the old one
     corrected = merge_slots(today, parse_slots(published("2026-12-02", grid=lambda index: 0.01), "grid"), now)
     assert slot_at(corrected, now)["rp_kwh"] == 1.0
-    # a read that brought nothing still tidies up
-    assert len(merge_slots(today, [], now)) == 2
+    # a read that brought nothing changes nothing today, and tidies up the day after
+    assert merge_slots(today, [], now) == today
+    assert merge_slots(merged, [], at("2026-12-03 00:00:30")) == tomorrow
 
 
 def test_the_next_read_depends_on_how_far_the_prices_reach():

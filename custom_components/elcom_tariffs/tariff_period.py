@@ -15,7 +15,7 @@ exercised against real operator files outside of Home Assistant.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 
@@ -32,6 +32,27 @@ def parse_iso_date(value: object) -> date | None:
         return None
 
 
+# The records a price is made of; the others (metering, municipal levies)
+# follow whichever set these come from.
+_PRICED_TYPES = ("electricity", "grid")
+# The record types the integration reads at all (see coordinator.py).
+_READ_TYPES = (*_PRICED_TYPES, "metering", "regional_fees")
+
+_Dated = list[tuple[date, date | None, dict[str, Any]]]
+
+
+def _current(dated: _Dated, today: date) -> _Dated:
+    return [entry for entry in dated if entry[0] <= today and (entry[1] is None or today <= entry[1])]
+
+
+def _nearest(dated: _Dated, today: date) -> tuple[_Dated, str]:
+    """The set to show when none is valid today: the records sharing the
+    earliest future startDate, and failing that the most recent one."""
+    future = [start for start, _end, _r in dated if start > today]
+    chosen = min(future) if future else max(start for start, _end, _r in dated)
+    return [entry for entry in dated if entry[0] == chosen], "upcoming" if future else "expired"
+
+
 def select_current_tariffs(tariffs: list[dict[str, Any]], today: date) -> tuple[list[dict[str, Any]], str]:
     """The records of `tariffs` that apply on `today`, plus a short reason
     for the log: "current", "upcoming", "expired" or "undated".
@@ -40,36 +61,72 @@ def select_current_tariffs(tariffs: list[dict[str, Any]], today: date) -> tuple[
        means open-ended). Records without a parseable startDate are always
        kept — they cannot be told apart by year, and dropping them would
        lose data from operators that leave the dates out altogether.
-    2. If no record is valid today (the file only holds next year's tariffs,
-       published early, or only last year's, not yet replaced), the nearest
-       upcoming set is used — the records sharing the earliest future
-       startDate — and failing that the most recent expired set. Showing the
-       nearest tariffs beats showing nothing; the validity-year diagnostic
-       reveals which year is being shown.
+    2. If no energy (or no grid) record is valid today (the file only holds
+       next year's tariffs, published early, or only last year's, not yet
+       replaced), the nearest upcoming set of that type is used — the
+       records sharing the earliest future startDate — and failing that the
+       most recent expired set. Showing the nearest tariffs beats showing
+       nothing; the validity-year diagnostic reveals which year is being
+       shown. Decided per type, so that a metering fee or a levy that is
+       still valid does not hide that the prices have run out. Metering
+       fees and levies fall back only together with the prices: an operator
+       that stops publishing a levy while its prices go on has dropped it.
+
+    Records valid at the same time come oldest first: a file whose older
+    set has no endDate holds two valid records of one name, and the reader
+    lets the later one win.
     """
     undated: list[dict[str, Any]] = []
-    dated: list[tuple[date, date | None, dict[str, Any]]] = []
+    groups: dict[str, _Dated] = {}
     for record in tariffs:
         start = parse_iso_date(record.get("startDate"))
         if start is None:
             undated.append(record)
             continue
-        dated.append((start, parse_iso_date(record.get("endDate")), record))
+        groups.setdefault(str(record.get("tariffType")), []).append((start, parse_iso_date(record.get("endDate")), record))
 
-    if not dated:
+    if not groups:
         return list(tariffs), "undated"
 
-    current = [r for start, end, r in dated if start <= today and (end is None or today <= end)]
-    if current:
-        return current + undated, "current"
+    chosen: _Dated = []
+    reasons: set[str] = set()
+    # The types that decide: the priced ones, or whatever there is in a file without any.
+    deciding = [name for name in groups if name in _PRICED_TYPES] or list(groups)
+    for name in deciding:
+        selected, reason = _current(groups[name], today), "current"
+        if not selected:
+            selected, reason = _nearest(groups[name], today)
+        chosen += selected
+        reasons.add(reason)
+    overall = next((reason for reason in ("expired", "upcoming", "current") if reason in reasons), "undated")
+    for name, dated in groups.items():
+        if name in deciding:
+            continue
+        selected = _current(dated, today)
+        if not selected and overall in ("upcoming", "expired"):
+            selected = _nearest(dated, today)[0]
+        chosen += selected
+    position = {id(record): index for index, record in enumerate(tariffs)}
+    chosen.sort(key=lambda entry: (entry[0], position[id(entry[2])]))
+    return [record for _start, _end, record in chosen] + undated, overall
 
-    future_starts = [start for start, _end, _r in dated if start > today]
-    if future_starts:
-        chosen = min(future_starts)
-        return [r for start, _end, r in dated if start == chosen] + undated, "upcoming"
 
-    chosen = max(start for start, _end, _r in dated)
-    return [r for start, _end, r in dated if start == chosen] + undated, "expired"
+def next_selection_change(tariffs: list[dict[str, Any]], today: date) -> date | None:
+    """The first day after `today` on which select_current_tariffs() can
+    give another result: a record begins, or one has ended the day before.
+    None when nothing in the file lies ahead."""
+    days: list[date] = []
+    for record in tariffs:
+        if record.get("tariffType") not in _READ_TYPES:
+            continue
+        start, end = parse_iso_date(record.get("startDate")), parse_iso_date(record.get("endDate"))
+        if start is None:
+            continue
+        if start > today:
+            days.append(start)
+        if end is not None and end >= today:
+            days.append(end + timedelta(days=1))
+    return min(days) if days else None
 
 
 def select_upcoming_tariffs(tariffs: list[dict[str, Any]], today: date) -> tuple[list[dict[str, Any]], date | None]:
@@ -114,7 +171,7 @@ def is_secondary_meter_fee(record: dict[str, Any]) -> bool:
 
 def tariff_validity_end(tariffs: list[dict[str, Any]]) -> date | None:
     """The latest endDate among the given (already selected) records, or
-    None when none carries one — used to know when the selection has to be
-    redone."""
+    None when none carries one — shown in the diagnostics. When the
+    selection has to be redone is told by next_selection_change()."""
     ends = [e for e in (parse_iso_date(r.get("endDate")) for r in tariffs) if e is not None]
     return max(ends) if ends else None

@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.18.0 — 2026-12-22
+
+Made ready for the change of the year, when most operators' tariffs change at the same midnight.
+
+- **The price no longer disappears because the operator's server does not answer.** One failed read of the tariff file made every entity unavailable until the next read a day later. The prices now stay as last read – they are published for the whole year – and the file is asked for again after a quarter of an hour, then at growing intervals. At New Year the new tariffs are taken from the file already read, without a request at midnight.
+- **On 31 December the price curve knows next year's prices.** `raw_tomorrow`, `price_next_hour`, `next_change`, the actions and the calendar went on with the old tariffs past midnight. They now use the tariffs, municipal levy and national levies that apply at each hour. The shape of the attributes is unchanged.
+- **One bad record no longer takes a whole file down.** A mistake in one of next year's tariffs made this year's prices unavailable as well. Such a record is left out and named in the log.
+- **The right year is picked in more files:** where last year's tariffs carry no end date, where a single fee is valid longer than the prices, and where the operator has not replaced its file yet. In the last case the most recent prices stay, and the file is looked at every six hours instead of at every tariff switch.
+- **National levies 2027.** Swissgrid's tariffs change on 1 January: system services 0.19, electricity reserve 0.17 and solidarity surcharge 0.19 Rp/kWh, together with the grid surcharge of 2.30 that is **2.85 instead of 3.03 Rp/kWh**. If your *National electricity levies* are set to exactly 3.03, they change to 2.85 at New Year by themselves. Any other amount, 0 included, stays as it is, and you can set the number to what you like at any time.
+- **Dynamic prices: today's curve stays whole when a read fails.** The hours already past were dropped, so the lowest price of the day could jump to another time and start an automation twice.
+- **Dynamic prices: a notice when a product shares its price address with another one.** Setup has refused such a product since it is not known whose prices the address gives. An existing entry whose product becomes one with a new file now gets a repair notice and no price, instead of possibly the other product's.
+- **Dynamic prices: the hour that comes twice at the end of October** is now followed quarter by quarter, and its two hours have their own mean in the action.
+
 ## 1.17.5 — 2026-12-21
 
 - **Dynamic prices: the new answer format is read as well.** From 2027 Groupe E publishes its Vario prices at a new address (API v3) in version 2.0.1 of the common tariff format. There a price component is an object with the price per kWh under `energy` instead of a list, and the grid price with the national levies, until now `grid`, is called `dso`. Both shapes are read, and a grid product takes `dso` where the answer has it, so the price is the same before and after an operator's tariff file switches to the new address. Nothing changes for the present address, which Groupe E keeps running until 1 April 2027; the attributes `raw_today` and `raw_tomorrow` are as before. Thanks to @roberto-bonuccelli for the notice ([#13](https://github.com/prusuino/ha_swiss_electricity_price/issues/13)).

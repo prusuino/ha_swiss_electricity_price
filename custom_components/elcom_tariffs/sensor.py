@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -42,6 +42,7 @@ from .price_schedule import (
     level_change_attributes,
     localized,
     manual_price_at,
+    municipal_rate,
     schedule_attributes,
 )
 
@@ -782,7 +783,12 @@ def _calculation_components(coordinator: ElcomTariffCoordinator, entry: ConfigEn
     municipality_data = levy_of_entry(data, municipality)
     if not energy or not grid or not municipality_data:
         return None
-    return {"energy": energy, "grid": grid, "municipality": municipality_data}
+    return {
+        "energy": energy,
+        "grid": grid,
+        "municipality": municipality_data,
+        "municipal_rate": municipal_rate(data, municipality),
+    }
 
 
 class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity):
@@ -848,7 +854,7 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
             # curve of what is published stays.
             return localized(
                 schedule_attributes(
-                    combined_price_at(c["energy"], c["grid"], municipality_rp, levies),
+                    combined_price_at(c["energy"], c["grid"], c["municipal_rate"], levies),
                     [c["energy"], c["grid"]],
                     now,
                 ),
@@ -870,7 +876,7 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
             **_standard_attributes(c, now),
             **localized(
                 schedule_attributes(
-                    combined_price_at(c["energy"], c["grid"], municipality_rp, levies),
+                    combined_price_at(c["energy"], c["grid"], c["municipal_rate"], levies),
                     [c["energy"], c["grid"]],
                     now,
                 ),
@@ -971,7 +977,7 @@ class ElcomPriceExtremeSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         if not c:
             return None
         levies = entry_levies(self._entry, self.coordinator.data)
-        price_at = combined_price_at(c["energy"], c["grid"], c["municipality"]["rp_kwh"] or 0, levies)
+        price_at = combined_price_at(c["energy"], c["grid"], c["municipal_rate"], levies)
         return extreme_of_day(price_at, dt_util.now(), self._lowest)
 
     @property
@@ -1042,7 +1048,7 @@ class ElcomNextPeriodPriceSensor(CoordinatorEntity[ElcomTariffCoordinator], Sens
             "grid": grid,
             "municipality_rp": levy.get("rp_kwh") or 0.0,
             "valid_from": upcoming["valid_from"],
-            "levies": entry_levies(self._entry, data, cantonal_source),
+            "levies": entry_levies(self._entry, data, cantonal_source, date.fromisoformat(upcoming["valid_from"])),
         }
 
     @property

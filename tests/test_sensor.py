@@ -376,8 +376,8 @@ async def test_the_new_tariffs_take_over_at_new_year(hass: HomeAssistant, freeze
     assert value_of(hass, PREVIEW) == 0.20647
 
     await travel(hass, freezer, "2027-01-01 00:00:05+01:00")
-    # the file is read again and the 2027 set selected: 10 + 7 + 0.6 + 1.5 = 19.1 Rp, x 1.081
-    assert operator_host.fetched == [TARIFF_URL, TARIFF_URL]
+    # the 2027 set is selected from the file already read: 10 + 7 + 0.6 + 1.5 = 19.1 Rp, x 1.081
+    assert operator_host.fetched == [TARIFF_URL]
     assert entry.runtime_data.data["tariff_period_end"] == "2027-12-31"
     assert value_of(hass, PRICE) == 0.20647
     assert state_of(hass, f"sensor.{PREFIX}_diagnostics_year").state == "2027"

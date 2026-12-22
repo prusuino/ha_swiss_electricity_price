@@ -115,7 +115,8 @@ async def test_a_link_given_by_the_user_is_never_replaced(hass: HomeAssistant, w
 
     del operator_host.files[own_url]
     await refresh(hass, entry)
-    assert state_of(hass, PRICE).state == STATE_UNAVAILABLE
+    assert value_of(hass, PRICE) == 0.25944  # the file as last read
+    assert entry.runtime_data.data["read_problem"].startswith("Operator tariff data unreachable")
     assert operator_host.lookups == []
     assert entry.data[CONF_TARIFF_URL] == own_url
 

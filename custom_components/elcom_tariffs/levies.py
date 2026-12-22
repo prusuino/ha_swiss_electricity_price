@@ -5,7 +5,8 @@ Four kinds of levy reach the bill:
 
 - the national levies (grid surcharge, system services, electricity
   reserve, solidarity surcharge), one adjustable figure in Rp/kWh
-  subject to VAT (0 when the grid price already contains them);
+  subject to VAT (0 when the grid price already contains them); an
+  amount left at the official one follows it from year to year;
 - the municipal levy of the chosen municipality, from the operator's
   file, subject to VAT — except for the part of it the customer names as
   billed without VAT (a municipality can put a tax and a fee into the
@@ -31,24 +32,46 @@ apart.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_CANTONAL_LEVIES,
     CONF_CANTONAL_LEVIES_VAT_EXEMPT,
     CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     CONF_NATIONAL_LEVIES_RP,
+    CONF_NATIONAL_LEVIES_YEAR,
     CONF_VAT_EXEMPT_LEVIES_RP,
     CONF_VAT_PERCENT,
     DEFAULT_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     DEFAULT_NATIONAL_LEVIES_RP,
     DEFAULT_VAT_EXEMPT_LEVIES_RP,
     DEFAULT_VAT_PERCENT,
+    NATIONAL_LEVIES_RP,
 )
 from .coordinator import current_rate
+
+
+def national_levies_of(year: int) -> float:
+    """The national levies of a year in Rp/kWh; for a year not published
+    yet the latest figure known."""
+    known = [y for y in NATIONAL_LEVIES_RP if y <= year] or [min(NATIONAL_LEVIES_RP)]
+    return NATIONAL_LEVIES_RP[max(known)]
+
+
+def national_levies_in(entry: ConfigEntry, year: int) -> float:
+    """The entry's national levies in a year. An amount that is exactly the
+    official one of the year it was last checked in follows the official
+    one; any other amount (0 where the grid price contains the levies, or
+    the customer's own figure) stays as it is."""
+    stored: float = entry.options.get(CONF_NATIONAL_LEVIES_RP, DEFAULT_NATIONAL_LEVIES_RP)
+    checked = entry.data.get(CONF_NATIONAL_LEVIES_YEAR, min(NATIONAL_LEVIES_RP))
+    if year > checked and stored == national_levies_of(checked):
+        return national_levies_of(year)
+    return stored
 
 
 def level_rp(product: dict[str, Any], key: str | None) -> float:
@@ -86,6 +109,16 @@ class Levies:
     # set it. It only moves that part past the VAT, the levy itself stays
     # the operator's figure.
     municipal_exempt_rp: float = 0.0
+    # The national levies of the coming year, from its first day on: the
+    # price curve and the actions look past New Year.
+    next_year: int | None = None
+    national_next_rp: float = 0.0
+
+    def national_at(self, when: datetime | None) -> float:
+        """The national levies at a moment (now, when none is given)."""
+        if when is not None and self.next_year is not None and when.year >= self.next_year:
+            return self.national_next_rp
+        return self.national_rp
 
     @property
     def factor(self) -> float:
@@ -121,7 +154,7 @@ class Levies:
         """The combined price in Rp/kWh (unrounded)."""
         taxed, exempt = self.cantonal_rp(when, level_key)
         municipal_taxed, municipal_exempt = self.municipal_split(municipality_rp)
-        subtotal = energy_rp + grid_rp + municipal_taxed + self.national_rp + taxed
+        subtotal = energy_rp + grid_rp + municipal_taxed + self.national_at(when) + taxed
         return subtotal * self.factor + municipal_exempt + exempt + self.exempt_rp
 
     def total_chf(self, energy_rp: float, grid_rp: float, municipality_rp: float = 0.0, **kwargs: Any) -> float:
@@ -140,7 +173,7 @@ class Levies:
         the per-component attributes of the combined-price sensors."""
         taxed, exempt = self.cantonal_rp(when, level_key)
         municipal_taxed, municipal_exempt = self.municipal_split(municipality_rp)
-        subtotal = energy_rp + grid_rp + municipal_taxed + self.national_rp + taxed
+        subtotal = energy_rp + grid_rp + municipal_taxed + self.national_at(when) + taxed
         taxed_total = subtotal * self.factor
         final = taxed_total + municipal_exempt + exempt + self.exempt_rp
         return {
@@ -151,7 +184,7 @@ class Levies:
             "municipality_rp": municipal_taxed,
             "municipality_total_rp": municipality_rp,
             "municipality_exempt_rp": municipal_exempt,
-            "national_rp": self.national_rp,
+            "national_rp": self.national_at(when),
             "cantonal_rp": taxed,
             "subtotal_rp": subtotal,
             "factor": self.factor,
@@ -175,10 +208,14 @@ class Levies:
         }
 
 
-def entry_levies(entry: ConfigEntry, data: dict[str, Any] | None, cantonal_source: dict[str, Any] | None = None) -> Levies:
+def entry_levies(
+    entry: ConfigEntry, data: dict[str, Any] | None, cantonal_source: dict[str, Any] | None = None, period_start: date | None = None
+) -> Levies:
     """The entry's levies: the adjustable figures from its options and the
     chosen cantonal levies from the fetched data (`cantonal_source`, when
-    given, supplies the cantonal section instead — the next period's)."""
+    given, supplies the cantonal section instead — the next period's, with
+    the national levies of the year of `period_start`)."""
+    year = dt_util.now().year
     options = entry.options
     source = cantonal_source if cantonal_source is not None else (data or {})
     available = source.get("cantonal") or {}
@@ -188,9 +225,11 @@ def entry_levies(entry: ConfigEntry, data: dict[str, Any] | None, cantonal_sourc
         (name, available[name], name in exempt) for name in chosen if name in available
     )
     return Levies(
-        national_rp=options.get(CONF_NATIONAL_LEVIES_RP, DEFAULT_NATIONAL_LEVIES_RP),
+        national_rp=national_levies_in(entry, period_start.year if period_start else year),
         vat_percent=options.get(CONF_VAT_PERCENT, DEFAULT_VAT_PERCENT),
         exempt_rp=options.get(CONF_VAT_EXEMPT_LEVIES_RP, DEFAULT_VAT_EXEMPT_LEVIES_RP),
         cantonal=cantonal,
         municipal_exempt_rp=options.get(CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP, DEFAULT_MUNICIPAL_LEVY_VAT_EXEMPT_RP),
+        next_year=None if period_start else year + 1,
+        national_next_rp=national_levies_in(entry, year + 1),
     )

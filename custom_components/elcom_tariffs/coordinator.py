@@ -16,9 +16,15 @@ at the next 24 h fetch.
 
 Validity periods: operators commonly keep more than one year's tariffs in
 one file (next year's appended to this year's). Only the records valid
-today are parsed, see tariff_period.py; when that validity period ends
-(New Year, typically) the file is re-read right away instead of at the
-next 24 h fetch.
+today are parsed, see tariff_period.py; on the day another set applies
+(New Year, typically) it is selected at midnight from the file as last
+read, without asking the operator, and the file is read again later. The
+price curve looks past that day with the set that applies then.
+
+A read that fails leaves the entities on the file as last read — its
+tariffs are published for a period, a year as a rule, and do not change
+because the operator's server is down — and is repeated after a quarter
+of an hour, then at growing intervals.
 """
 from __future__ import annotations
 
@@ -26,7 +32,7 @@ import json
 import logging
 import random
 from collections.abc import Iterable
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from aiohttp import ClientTimeout
@@ -52,6 +58,8 @@ from .const import (
     CONF_MANUAL_LOW_RP,
     CONF_MUNICIPAL_LEVIES,
     CONF_MUNICIPALITY,
+    CONF_NATIONAL_LEVIES_RP,
+    CONF_NATIONAL_LEVIES_YEAR,
     CONF_NEXT_PERIOD_NOTIFIED,
     CONF_OPERATOR_ID,
     CONF_OPERATOR_NAME,
@@ -60,7 +68,9 @@ from .const import (
     DEFAULT_MANUAL_HIGH_FROM,
     DEFAULT_MANUAL_HIGH_TO,
     DEFAULT_MANUAL_HIGH_WEEKDAYS,
+    DEFAULT_NATIONAL_LEVIES_RP,
     DOMAIN,
+    NATIONAL_LEVIES_RP,
     OPERATOR_REQUEST_HEADERS,
     UPDATE_INTERVAL_HOURS,
 )
@@ -84,6 +94,8 @@ from .municipal_levy import applied_text, assign_keys, choice_records, is_levy_p
 from .municipal_levy import resolve as resolve_municipal_levy
 from .tariff_period import (
     is_secondary_meter_fee,
+    next_selection_change,
+    parse_iso_date,
     select_current_tariffs,
     select_upcoming_tariffs,
     tariff_validity_end,
@@ -95,6 +107,19 @@ MONTH_ABBR = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oc
 WEEKDAY_ABBR = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
 
 _MINUTES_PER_DAY = 24 * 60
+
+# After a read of the tariff file that failed: the wait until the next one,
+# doubled with every further failure up to the last figure.
+_RETRY_FIRST = timedelta(minutes=15)
+_RETRY_LAST = timedelta(hours=4)
+# While the file holds no tariffs for today (the operator has not replaced
+# last year's yet), it is looked at more often than once a day.
+_OUTDATED_INTERVAL = timedelta(hours=6)
+
+# What reading a record of a file that does not follow the format raises.
+# ValueError covers time windows whose from/to are not HH:MM strings
+# (int() in _parse_hhmm raises it).
+_MALFORMED = (KeyError, AttributeError, TypeError, IndexError, ValueError)
 
 # The VSE format prescribes English two-letter weekday abbreviations, but
 # a share of operators writes German ones — "So" for Sunday above all,
@@ -199,6 +224,13 @@ def percent_issue_id(entry: ConfigEntry) -> str:
     return f"municipal_levy_percent_{entry.entry_id}"
 
 
+def shared_issue_id(entry: ConfigEntry) -> str:
+    """Repair-issue id raised when the file gives the entry's dynamic
+    product the address of another product, so that its prices cannot be
+    told (see _async_check_shared_address)."""
+    return f"dynamic_address_shared_{entry.entry_id}"
+
+
 def percent_levy_note(levy: dict[str, Any] | None) -> str | None:
     """The operator's wording of a municipal levy that the file carries
     without an amount: price and base price are zero and the comment names
@@ -253,7 +285,14 @@ def current_rate(product: dict[str, Any], now: datetime) -> tuple[float | None, 
 
     A dynamic product (see dynamic_prices.py) has no windows: its rate is
     the one the operator published for the quarter of an hour, and there
-    is none while that has not been read."""
+    is none while that has not been read.
+
+    A product carries the one that takes its place when the file's next
+    set applies (`following`), so a moment beyond New Year has next
+    year's rate."""
+    following = product.get("following")
+    if following and now >= following["from"]:
+        product = following["product"]
     if product.get("dynamic"):
         slot = slot_at(product.get("slots") or [], now)
         if slot:
@@ -288,16 +327,27 @@ def next_switch_time(products: Iterable[dict[str, Any]], now: datetime) -> datet
     for product in products:
         if product.get("dynamic_active"):
             boundaries.update(range(0, _MINUTES_PER_DAY, 15))
-        for w in product.get("windows", []):
+        following = (product.get("following") or {}).get("product") or {}
+        for w in (*product.get("windows", []), *following.get("windows", [])):
             boundaries.add(w["from_min"] % _MINUTES_PER_DAY)
             boundaries.add(w["to_min"] % _MINUTES_PER_DAY)
     candidates = []
     for minute in boundaries:
-        candidate = now.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0)
-        if candidate <= now:
-            candidate += timedelta(days=1)
+        candidate = now.replace(hour=minute // 60, minute=minute % 60, second=0, microsecond=0, fold=0)
+        repeated = candidate.replace(fold=1)
+        if _instant(candidate) <= _instant(now) < _instant(repeated):
+            # The hour that comes twice in autumn: this is its second time.
+            candidate = repeated
+        if _instant(candidate) <= _instant(now):
+            candidate = candidate.replace(fold=0) + timedelta(days=1)
         candidates.append(candidate)
-    return min(candidates)
+    return min(candidates, key=_instant)
+
+
+def _instant(moment: datetime) -> datetime:
+    """A local time as a point in time that can be compared across a clock
+    change (two times of one zone are compared by the clock on the wall)."""
+    return moment.astimezone(timezone.utc) if moment.tzinfo is not None else moment
 
 
 def is_priced(record: dict[str, Any]) -> bool:
@@ -405,11 +455,38 @@ class _ElcomBaseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         raise NotImplementedError
 
     def _data_expired(self, data: dict[str, Any]) -> bool:
-        """True when the fetched data no longer applies and has to be
-        re-fetched instead of merely re-pushed to the entities."""
+        """True when another set of the fetched records applies now, so
+        that pushing the data to the entities again is not enough."""
         return False
 
+    @callback
+    def _async_period_changed(self) -> None:
+        """Called at the midnight _data_expired() turns true."""
+
+    @callback
+    def _async_follow_national_levies(self) -> None:
+        """In a new year: national levies left at the official amount of
+        the year before take the new official amount, once — what the
+        customer sets afterwards stays."""
+        entry = self.config_entry
+        year = dt_util.now().year
+        checked = entry.data.get(CONF_NATIONAL_LEVIES_YEAR, min(NATIONAL_LEVIES_RP))
+        if year <= checked:
+            return
+        from .levies import national_levies_in  # levies.py imports from this module
+
+        old = entry.options.get(CONF_NATIONAL_LEVIES_RP, DEFAULT_NATIONAL_LEVIES_RP)
+        new = national_levies_in(entry, year)
+        options = dict(entry.options)
+        if new != old:
+            options[CONF_NATIONAL_LEVIES_RP] = new
+            _LOGGER.info("%s: national levies changed from %s to %s Rp/kWh for %s", entry.title, old, new, year)
+        self.hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_NATIONAL_LEVIES_YEAR: year}, options=options
+        )
+
     async def _async_update_data(self) -> dict[str, Any]:
+        self._async_follow_national_levies()
         data = await self._async_fetch_data()
         self._async_arm_switch_timer(data)
         return data
@@ -425,12 +502,9 @@ class _ElcomBaseCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         """A window boundary was reached: rewrite every entity's state from
         the already-fetched data (no network), then arm the next one."""
         self._unsub_switch_timer = None
+        self._async_follow_national_levies()
         if self.data is not None and self._data_expired(self.data):
-            # The tariff period ended at this midnight: the records parsed
-            # for it are stale now (next year's set is likely already in
-            # the file). Re-fetch and re-select; the refresh re-arms the
-            # timer when it completes.
-            self.hass.async_create_task(self.async_request_refresh())
+            self._async_period_changed()
             return
         self.async_update_listeners()
         if self.data is not None:
@@ -459,6 +533,13 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         # read of the tariff file, which builds the products anew.
         self._dynamic_store: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self._dynamic_failed: set[tuple[str, str]] = set()
+        self._dynamic_read_at: dict[tuple[str, str], datetime] = {}
+        # The tariff file as last read (`raw`), with where and when.
+        self._file: dict[str, Any] | None = None
+        self._failures = 0
+        # What has been logged about the file, so that it is said once.
+        self._selection_logged = "current"
+        self._unreadable_logged: list[str] = []
         self._unsub_dynamic_timer: CALLBACK_TYPE | None = None
 
     def _switch_products(self, data: dict[str, Any]) -> list[dict[str, Any]]:
@@ -495,10 +576,12 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         """Read the quarter-hour prices of the entry's dynamic products
         and hand them to the products. A read that fails keeps what is
         known: the prices of the hours ahead were published before. It is
-        logged once, and once more when the prices are back."""
+        logged once, and once more when the prices are back. A product
+        that shares its address with another one is not read: the answer
+        may well be the other one's prices."""
         now = dt_util.now()
         session = async_get_clientsession(self.hass)
-        for product in self._dynamic_products(data):
+        for product in self._readable_dynamic_products(data):
             key = (product["dynamic_url"], product["dynamic_component"])
             problem: str | None = None
             fresh: list[dict[str, Any]] = []
@@ -517,9 +600,22 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             elif key in self._dynamic_failed:
                 self._dynamic_failed.discard(key)
                 _LOGGER.info("%s: dynamic prices are being read again from %s", self.config_entry.title, key[0])
-            product["slots"] = self._dynamic_store[key]
+            self._dynamic_read_at[key] = now
+        self._apply_dynamic(data)
+
+    def _readable_dynamic_products(self, data: dict[str, Any]) -> list[dict[str, Any]]:
+        return [product for product in self._dynamic_products(data) if not product.get("dynamic_shared")]
+
+    @callback
+    def _apply_dynamic(self, data: dict[str, Any]) -> None:
+        """Hand the prices read so far to the entry's dynamic products."""
+        for product in self._dynamic_products(data):
             product["dynamic_active"] = True
-            product["read_at"] = now
+            if product.get("dynamic_shared"):
+                continue
+            key = (product["dynamic_url"], product["dynamic_component"])
+            product["slots"] = self._dynamic_store.get(key, [])
+            product["read_at"] = self._dynamic_read_at.get(key)
             product["standard"] = self._standard_product(data, product)
 
     @callback
@@ -528,11 +624,14 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         without a dynamic product. A few seconds chosen at random keep the
         installations from asking the operator all at the same moment."""
         self._async_cancel_dynamic_timer()
-        products = self._dynamic_products(data)
+        products = self._readable_dynamic_products(data)
         if not products:
             return
         now = dt_util.now()
-        delay = min(next_read_delay(product.get("slots") or [], now) for product in products)
+        delay = min(
+            next_read_delay(product.get("slots") or [], now) if product.get("read_at") else timedelta(0)
+            for product in products
+        )
         when = now + delay + timedelta(seconds=random.uniform(5, 120))
         self._unsub_dynamic_timer = async_track_point_in_time(self.hass, self._async_dynamic_due, when)
 
@@ -546,8 +645,10 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
     async def _async_dynamic_refresh(self) -> None:
         """Between two reads of the tariff file: fetch the dynamic prices
         again and push them to the entities."""
+        await self._async_read_dynamic(self.data)
+        # The data may have been replaced while the answer was awaited.
         data = self.data
-        await self._async_read_dynamic(data)
+        self._apply_dynamic(data)
         self.async_update_listeners()
         self._async_arm_switch_timer(data)
         self._async_arm_dynamic_timer(data)
@@ -565,10 +666,30 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         self._async_cancel_dynamic_timer()
 
     def _data_expired(self, data: dict[str, Any]) -> bool:
-        period_end: str | None = data.get("tariff_period_end")
-        if not period_end:
-            return False
-        return dt_util.now().date() > date.fromisoformat(period_end)
+        changes: str | None = data.get("selection_changes")
+        return changes is not None and dt_util.now().date() >= date.fromisoformat(changes)
+
+    @callback
+    def _async_period_changed(self) -> None:
+        """Another set of records applies from this midnight on. It is
+        selected from the file as last read: every installation reaches
+        this moment in the same second, and an operator that cannot answer
+        them all must not leave them without a price. The file itself is
+        read again some time later in the day, or within minutes when it
+        holds nothing for the new period."""
+        assert self._file is not None
+        try:
+            data = self._build_data(self._file)
+        except UpdateFailed as err:
+            _LOGGER.debug("%s: nothing usable in the file as last read (%s), reading it again", self.config_entry.title, err)
+            self.hass.async_create_task(self.async_request_refresh())
+            return
+        self._apply_dynamic(data)
+        outdated = data["tariff_selection"] == "expired"
+        self.update_interval = timedelta(seconds=random.uniform(30, 600) if outdated else random.uniform(3600, 82800))
+        self._async_arm_switch_timer(data)
+        self._async_arm_dynamic_timer(data)
+        self.async_set_updated_data(data)
 
     async def _async_fetch_from_registration(self, registered_url: str) -> tuple[str, dict[str, Any]]:
         """Resolve a registered URL and fetch the file behind it. If that
@@ -634,6 +755,36 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         )
 
     async def _async_fetch_data(self) -> dict[str, Any]:
+        problem: str | None = None
+        try:
+            file = await self._async_read_file()
+            data = self._build_data(file)
+        except UpdateFailed as err:
+            self._failures += 1
+            wait = min(_RETRY_FIRST * 2 ** min(self._failures - 1, 10), _RETRY_LAST)
+            self.update_interval = wait + timedelta(seconds=random.uniform(0, 120))
+            if self._file is None:
+                raise
+            problem = str(err)
+            data = self._build_data(self._file)
+            if self._failures == 1:
+                _LOGGER.warning("%s: %s; using the tariff file as last read", self.config_entry.title, problem)
+        else:
+            self._file = file
+            if self._failures:
+                _LOGGER.info("%s: the operator's tariff file is being read again", self.config_entry.title)
+            self._failures = 0
+            self.update_interval = (
+                _OUTDATED_INTERVAL if data["tariff_selection"] == "expired" else timedelta(hours=UPDATE_INTERVAL_HOURS)
+            )
+        data["read_problem"] = problem
+        await self._async_read_dynamic(data)
+        self._async_arm_dynamic_timer(data)
+        return data
+
+    async def _async_read_file(self) -> dict[str, Any]:
+        """The operator's tariff file as it is now (`raw`), with the
+        address it is registered under, the one it was read from and when."""
         await self._async_refresh_registered_url()
 
         # Always re-discover the actual tariff-file link fresh on every
@@ -653,6 +804,17 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             # timeout or a DNS failure in the log.
             raise UpdateFailed(f"Operator tariff data unreachable: {err}") from err
 
+        return {
+            "registered_url": registered_url,
+            "tariff_url": json_url,
+            "read_at": dt_util.now().isoformat(),
+            "raw": raw,
+        }
+
+    def _build_data(self, file: dict[str, Any]) -> dict[str, Any]:
+        """What the entities work with, out of a file: the records that
+        apply today, and those that apply next."""
+        raw = file["raw"]
         # The whole parse runs inside the try: an operator publishing a
         # slightly non-conformant tariff file (a record missing a price,
         # a window without from/to, "tariffs" not being a list) would
@@ -668,13 +830,15 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             # come last in the file winning per product.
             today = dt_util.now().date()
             tariffs, selection = select_current_tariffs(raw.get("tariffs", []), today)
-            if selection in ("upcoming", "expired"):
+            if selection in ("upcoming", "expired") and selection != self._selection_logged:
                 _LOGGER.warning(
                     "%s: no tariffs valid on %s in the operator's file, showing the %s ones instead",
                     self.config_entry.title,
                     today.isoformat(),
                     "next" if selection == "upcoming" else "most recent",
                 )
+
+            self._selection_logged = selection
 
             parsed = self._parse_for_entry(tariffs)
             energy_tariffs = parsed["energy"]
@@ -683,8 +847,21 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             municipalities = parsed["municipalities"]
             cantonal = parsed["cantonal"]
 
+            unreadable = parsed["unreadable"]
+            names = [name for name, _err in unreadable]
             if not energy_tariffs:
+                if unreadable:
+                    raise unreadable[0][1]
                 raise UpdateFailed("No energy tariffs found in the operator's tariff data")
+
+            if names != self._unreadable_logged:
+                self._unreadable_logged = names
+                if unreadable:
+                    _LOGGER.warning(
+                        "%s: left out of the operator's file, not in the expected format: %s",
+                        self.config_entry.title,
+                        ", ".join(f"{name} ({type(err).__name__}: {err})" for name, err in unreadable),
+                    )
 
             # The nearest set beyond today's (next year's tariffs, published
             # months ahead): parsed the same way, for the next-period
@@ -700,6 +877,9 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
                     if upcoming_parsed["energy"] or upcoming_parsed["grid"]:
                         next_period = {"valid_from": upcoming_start.isoformat(), **upcoming_parsed}
 
+            changes = next_selection_change(raw.get("tariffs", []), today)
+            following = self._attach_following(parsed, raw.get("tariffs", []), changes)
+
             # The tariff file's own validity period (startDate/endDate of its
             # electricity tariffs), NOT to be confused with any date embedded in
             # the file's name — operators commonly publish next year's tariffs
@@ -710,9 +890,9 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
 
             data = {
                 "dso_name": raw.get("dsoName"),
-                "registered_url": registered_url,
-                "tariff_url": json_url,
-                "last_checked": dt_util.now().isoformat(),
+                "registered_url": file["registered_url"],
+                "tariff_url": file["tariff_url"],
+                "last_checked": file["read_at"],
                 "tariff_valid_from": first_electricity.get("startDate") if first_electricity else None,
                 "tariff_valid_to": first_electricity.get("endDate") if first_electricity else None,
                 "tariff_period_end": period_end.isoformat() if period_end else None,
@@ -724,20 +904,74 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
                 "product_levy": parsed["product_levy"],
                 "cantonal": cantonal,
                 "next_period": next_period,
+                # The day another set of the file's records applies, and
+                # the municipal levies of that set.
+                "selection_changes": changes.isoformat() if changes else None,
+                "following": following,
             }
             self._async_check_selection(data)
             self._async_check_municipal_levy(data)
             self._async_check_percent_levy(data)
+            self._async_check_shared_address(data)
             self._async_notify_next_period(data)
-        # ValueError covers time windows whose from/to are not HH:MM strings
-        # (int() in _parse_hhmm raises it).
-        except (KeyError, AttributeError, TypeError, IndexError, ValueError) as err:
+        except _MALFORMED as err:
             raise UpdateFailed(
                 f"Operator tariff data is malformed ({type(err).__name__}: {err})"
             ) from err
-        await self._async_read_dynamic(data)
-        self._async_arm_dynamic_timer(data)
         return data
+
+    def _attach_following(
+        self, parsed: dict[str, Any], tariffs: list[dict[str, Any]], changes: date | None
+    ) -> dict[str, Any] | None:
+        """Give every product and cantonal levy of today's set the one of
+        the same name that replaces it on the day `changes`, and return
+        that set's municipal levies. A product the next set does not have
+        goes on with today's rate in the price curve — what replaces it is
+        not known. A dynamic product is left alone: its prices for the
+        coming day are the ones the operator publishes."""
+        if changes is None:
+            return None
+        records, selection = select_current_tariffs(tariffs, changes)
+        if selection != "current":
+            return None
+        coming = self._parse_for_entry(records)
+        begins = dt_util.start_of_local_day(changes)
+        for group in ("energy", "grid", "cantonal"):
+            for name, product in parsed[group].items():
+                successor = coming[group].get(name)
+                if successor and not successor.get("dynamic") and not product.get("dynamic"):
+                    product["following"] = {"from": begins, "product": successor}
+        # Without a levy section of its own: today's levies go on.
+        if not coming["municipalities"] and not coming["product_levy"]:
+            return None
+        return {"from": begins, "municipalities": coming["municipalities"], "product_levy": coming["product_levy"]}
+
+    @callback
+    def _async_check_shared_address(self, data: dict[str, Any]) -> None:
+        """Raise (or withdraw) the repair issue for a dynamic product the
+        file gives the address of another product. Setup and Configure
+        refuse such a product; an operator can also turn the entry's own
+        product into one with a new file."""
+        entry = self.config_entry
+        shared = {CONF_ENERGY_PRODUCT: "energy", CONF_GRID_PRODUCT: "grid"}
+        names = [
+            entry.data[key]
+            for key, group in shared.items()
+            if data[group].get(entry.data.get(key) or "", {}).get("dynamic_shared")
+        ]
+        if not names:
+            ir.async_delete_issue(self.hass, DOMAIN, shared_issue_id(entry))
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            shared_issue_id(entry),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="dynamic_address_shared",
+            translation_placeholders={"operator": entry.data[CONF_OPERATOR_NAME], "product": ", ".join(names)},
+        )
 
     @callback
     def _async_check_selection(self, data: dict[str, Any]) -> None:
@@ -998,71 +1232,79 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         cantonal: dict[str, dict[str, Any]] = {}
         secondary_meter_records: dict[str, list[dict[str, Any]]] = {}
         levy_products: list[tuple[str, dict[str, Any]]] = []
+        unreadable: list[tuple[str, Exception]] = []
         has_regional_fees = False
         # Dynamic products the file gives the address of another product.
         shared = shared_address(tariffs)
         for t in tariffs:
-            ttype = t.get("tariffType")
-            name = t.get("tariffName", "")
-            if ttype in ("electricity", "grid"):
-                raw_windows = t.get("prices", {}).get("energy") or []
-                if not raw_windows or not any(w.get("price") for w in raw_windows):
-                    if is_priced(t):
-                        # A dynamic product: no windows, its prices are
-                        # published by the quarter-hour at the address the
-                        # record names (see dynamic_prices.py). They are
-                        # read only for the product an entry is set to.
-                        parsed_dynamic = cls._parse_dynamic_tariff(t)
-                        parsed_dynamic["dynamic_shared"] = (ttype, name) in shared
-                        (energy_tariffs if ttype == "electricity" else grid_tariffs)[name] = parsed_dynamic
+            try:
+                ttype = t.get("tariffType")
+                name = t.get("tariffName", "")
+                if ttype in ("electricity", "grid"):
+                    raw_windows = t.get("prices", {}).get("energy") or []
+                    if not raw_windows or not any(w.get("price") for w in raw_windows):
+                        if is_priced(t):
+                            # A dynamic product: no windows, its prices are
+                            # published by the quarter-hour at the address the
+                            # record names (see dynamic_prices.py). They are
+                            # read only for the product an entry is set to.
+                            parsed_dynamic = cls._parse_dynamic_tariff(t)
+                            parsed_dynamic["dynamic_shared"] = (ttype, name) in shared
+                            (energy_tariffs if ttype == "electricity" else grid_tariffs)[name] = parsed_dynamic
+                            continue
+                        # No time windows, or every window priced at zero, and
+                        # no address to read prices from: an operator that
+                        # left the prices out. Nothing here can price it, so
+                        # it is not offered or shown.
+                        _LOGGER.debug("Skipping %s product %r: no price windows", ttype, name)
                         continue
-                    # No time windows, or every window priced at zero, and
-                    # no address to read prices from: an operator that
-                    # left the prices out. Nothing here can price it, so
-                    # it is not offered or shown.
-                    _LOGGER.debug("Skipping %s product %r: no price windows", ttype, name)
-                    continue
-                parsed_product = cls._parse_time_tariff(t)
-                (energy_tariffs if ttype == "electricity" else grid_tariffs)[name] = parsed_product
-                if is_levy_product(t):
-                    levy_products.append((name, parsed_product))
-            elif ttype == "metering":
-                base = t.get("prices", {}).get("base", {})
-                metering_tariffs[name] = {
-                    "price_chf": base.get("price"),
-                    "unit": base.get("priceUnit"),
-                    "customer_type": t.get("customerType"),
-                    "valid_from": t.get("startDate"),
-                    "valid_to": t.get("endDate"),
-                }
-            elif ttype == "regional_fees":
-                has_regional_fees = True
-                for m in t.get("prices", {}).get("municipalityTaxes", []):
-                    mname = m.get("municipalityName")
-                    if not mname:
-                        continue
-                    energy = m.get("municipalityEnergy", [])
-                    base = m.get("municipalityBase", {})
-                    # A levy that applies to secondary meters only is
-                    # kept apart so it cannot replace the regular one.
-                    target = secondary_meter_records if is_secondary_meter_fee(t) else levy_records
-                    levy = (energy[0].get("price") or 0.0) if energy else 0.0
-                    # Every record is kept: a municipality can appear in
-                    # several (per customer group, or levies that add up).
-                    target.setdefault(mname, []).append({
-                        "tariff_name": name or "",
+                    parsed_product = cls._parse_time_tariff(t)
+                    (energy_tariffs if ttype == "electricity" else grid_tariffs)[name] = parsed_product
+                    if is_levy_product(t):
+                        # Last year's record without an endDate gives way to this year's.
+                        start = str(t.get("startDate") or "")
+                        levy_products = [p for p in levy_products if p[0] != name or str(p[1]["valid_from"] or "") >= start]
+                        levy_products.append((name, parsed_product))
+                elif ttype == "metering":
+                    base = t.get("prices", {}).get("base", {})
+                    metering_tariffs[name] = {
+                        "price_chf": base.get("price"),
+                        "unit": base.get("priceUnit"),
                         "customer_type": t.get("customerType"),
-                        "voltage_level": t.get("customerVoltageLevel"),
-                        "rp_kwh": cls._municipal_levy_rp(mname, levy, own=mname == municipality),
-                        "base_price_chf": base.get("price", 0),
                         "valid_from": t.get("startDate"),
                         "valid_to": t.get("endDate"),
-                        # Operators put the fine print here — BKW notes a
-                        # yearly cap ("Deckelung in CHF/a: 24") on levies
-                        # it publishes as an implausible per-kWh figure.
-                        "comment": m.get("municipalityComment") or None,
-                    })
-                cls._parse_cantonal_levies(t, cantonal)
+                    }
+                elif ttype == "regional_fees":
+                    has_regional_fees = True
+                    for m in t.get("prices", {}).get("municipalityTaxes", []):
+                        mname = m.get("municipalityName")
+                        if not mname:
+                            continue
+                        energy = m.get("municipalityEnergy", [])
+                        base = m.get("municipalityBase", {})
+                        # A levy that applies to secondary meters only is
+                        # kept apart so it cannot replace the regular one.
+                        target = secondary_meter_records if is_secondary_meter_fee(t) else levy_records
+                        levy = (energy[0].get("price") or 0.0) if energy else 0.0
+                        # Every record is kept: a municipality can appear in
+                        # several (per customer group, or levies that add up).
+                        target.setdefault(mname, []).append({
+                            "tariff_name": name or "",
+                            "customer_type": t.get("customerType"),
+                            "voltage_level": t.get("customerVoltageLevel"),
+                            "rp_kwh": cls._municipal_levy_rp(mname, levy, own=mname == municipality),
+                            "base_price_chf": base.get("price", 0),
+                            "valid_from": t.get("startDate"),
+                            "valid_to": t.get("endDate"),
+                            # Operators put the fine print here — BKW notes a
+                            # yearly cap ("Deckelung in CHF/a: 24") on levies
+                            # it publishes as an implausible per-kWh figure.
+                            "comment": m.get("municipalityComment") or None,
+                        })
+                    cls._parse_cantonal_levies(t, cantonal)
+            except _MALFORMED as err:
+                # One bad record must not take the others down with it.
+                unreadable.append((str(t.get("tariffName") or ttype), err))
         # A municipality that has nothing but a secondary-meter levy
         # still gets that one rather than none.
         for mname, records in secondary_meter_records.items():
@@ -1070,6 +1312,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         grid = grid_tariffs.get(grid_product or "") or {}
         municipalities: dict[str, dict[str, Any]] = {}
         for mname, records in levy_records.items():
+            records = cls._without_superseded(records)
             assign_keys(records)
             municipalities[mname] = resolve_municipal_levy(
                 records,
@@ -1096,7 +1339,26 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             "municipalities": municipalities,
             "product_levy": product_levy,
             "cantonal": cantonal,
+            # (name, error) of the records not in the expected format.
+            "unreadable": unreadable,
         }
+
+    @staticmethod
+    def _without_superseded(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """A municipality's levy records without those a later one of the
+        same kind has replaced: an operator that leaves the endDate out has
+        last year's levy still valid next to this year's, and the two are
+        neither added up nor offered as a choice."""
+
+        def kind(record: dict[str, Any]) -> tuple[str, ...]:
+            return tuple(str(record.get(key) or "") for key in ("tariff_name", "customer_type", "voltage_level", "comment"))
+
+        latest: dict[tuple[str, ...], date] = {}
+        for record in records:
+            start = parse_iso_date(record.get("valid_from"))
+            if start is not None:
+                latest[kind(record)] = max(start, latest.get(kind(record), start))
+        return [r for r in records if (parse_iso_date(r.get("valid_from")) or date.max) >= latest.get(kind(r), date.min)]
 
     @classmethod
     def _parse_dynamic_tariff(cls, t: dict[str, Any]) -> dict[str, Any]:

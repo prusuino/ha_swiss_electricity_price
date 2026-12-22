@@ -406,7 +406,7 @@ async def test_setup_refuses_a_dynamic_product_whose_prices_cannot_be_read(hass:
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "location"
     assert result["errors"] == {"base": "dynamic_prices_unavailable"}
-    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "product": "Netz dynamisch"}
+    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "levies": "3.03", "product": "Netz dynamisch"}
     # the form comes back as it was filled in
     defaults = {str(key): key.default() for key in result["data_schema"].schema}
     assert defaults == chosen
@@ -430,7 +430,7 @@ async def test_setup_refuses_a_dynamic_product_that_names_no_address(hass: HomeA
     result = await hass.config_entries.flow.async_configure(result["flow_id"], chosen)
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "dynamic_prices_unavailable"}
-    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "product": "Netz dynamisch ohne Adresse"}
+    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "levies": "3.03", "product": "Netz dynamisch ohne Adresse"}
     # nothing was asked of a price interface: there is none to ask
     assert dynamic_host.calls == []
 
@@ -454,7 +454,7 @@ async def test_setup_refuses_a_dynamic_product_that_shares_its_address(hass: Hom
     result = await hass.config_entries.flow.async_configure(result["flow_id"], chosen)
     assert result["type"] is FlowResultType.FORM and result["step_id"] == "location"
     assert result["errors"] == {"base": "dynamic_prices_shared"}
-    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "product": "Netz Gewerbe dynamisch"}
+    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "levies": "3.03", "product": "Netz Gewerbe dynamisch"}
     assert shared_host.calls == []  # the address is not even asked
 
     # a dynamic product with an address of its own goes through

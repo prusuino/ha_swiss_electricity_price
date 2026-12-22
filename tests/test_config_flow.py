@@ -71,7 +71,7 @@ async def test_setup_with_operator_and_products(hass: HomeAssistant, enable_cust
     assert result["description_placeholders"] == {"count": "2"}
     result = await _pick_operator(hass, result)
     assert result["step_id"] == "location"
-    assert result["description_placeholders"] == {"operator": "Musterwerk AG"}
+    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "levies": "3.03"}
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {CONF_MUNICIPALITY: "Musterwil", CONF_ENERGY_PRODUCT: "Basic Energie", CONF_GRID_PRODUCT: "Basic Netz", CONF_GRID_INCLUDES_LEVIES: True},
