@@ -46,13 +46,38 @@
           "manual_high_weekdays": "La tariffa alta si applica il",
           "manual_grid_fee_chf": "Tassa di base mensile (CHF/mese, opzionale)"
         }
+      },
+      "access": {
+        "title": "{operator}: accesso ai prezzi",
+        "description": "{operator} comunica i prezzi di questa tariffa dinamica solo ai propri clienti. Inserire la chiave (token API) ricevuta da {operator} e il numero del punto di misurazione, riportato sulla fattura. Entrambi restano in questo Home Assistant e vengono inviati solo a portal.dynamische-stromtarife.ch, la piattaforma su cui il gestore pubblica i prezzi.",
+        "data": {
+          "access_key": "Chiave (token API)",
+          "metering_code": "Numero del punto di misurazione"
+        },
+        "data_description": {
+          "access_key": "Dal portale clienti o dal servizio clienti del gestore. Se una chiave è già salvata, lasciare vuoto il campo per mantenerla.",
+          "metering_code": "33 caratteri, inizia con CH. Spazi e punti non contano."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Accesso ai prezzi rifiutato",
+        "description": "{operator} non accetta più la chiave salvata per questo punto di misurazione, oppure non ne è salvata alcuna. Inserire di nuovo la chiave (token API) e il numero del punto di misurazione. Per mantenere la chiave salvata, lasciare vuoto il campo. Fino ad allora valgono i prezzi già letti.",
+        "data": {
+          "access_key": "Chiave (token API)",
+          "metering_code": "Numero del punto di misurazione"
+        },
+        "data_description": {
+          "access_key": "Dal portale clienti o dal servizio clienti del gestore. Se una chiave è già salvata, lasciare vuoto il campo per mantenerla.",
+          "metering_code": "33 caratteri, inizia con CH. Spazi e punti non contano."
+        }
       }
     },
     "abort": {
       "already_configured": "Questo gestore di rete è già configurato con lo stesso comune e gli stessi prodotti tariffari (oppure ha già una voce manuale).",
       "cannot_connect": "Non è stato possibile recuperare l'elenco degli operatori ElCom.",
       "no_data": "L'elenco degli operatori ElCom non contiene alcun operatore per l'anno in corso.",
-      "reconfigure_successful": "La voce è stata aggiornata e l'integrazione ricaricata."
+      "reconfigure_successful": "La voce è stata aggiornata e l'integrazione ricaricata.",
+      "reauth_successful": "L'accesso è stato aggiornato e l'integrazione ricaricata."
     },
     "error": {
       "no_matches": "Nessun operatore corrisponde a questa ricerca. Modifica il testo di ricerca sopra e invia di nuovo.",
@@ -60,7 +85,11 @@
       "invalid_time": "Inserisci gli orari nel formato HH:MM (ad es. 06:00).",
       "choose_levy": "Seleziona almeno una tassa comunale.",
       "dynamic_prices_unavailable": "{operator} pubblica «{product}» come tariffa dinamica, ma non è stato possibile leggerne i prezzi in questo momento. Riprova più tardi o scegli un altro prodotto.",
-      "dynamic_prices_shared": "{operator} pubblica «{product}» allo stesso indirizzo di un'altra sua tariffa dinamica. I prezzi letti lì non si possono distinguere e potrebbero essere quelli dell'altra tariffa. Il prodotto sarà utilizzabile solo quando il file del gestore indicherà un indirizzo proprio. Scegli un altro prodotto."
+      "dynamic_prices_shared": "{operator} pubblica «{product}» allo stesso indirizzo di un'altra sua tariffa dinamica. I prezzi letti lì non si possono distinguere e potrebbero essere quelli dell'altra tariffa. Il prodotto sarà utilizzabile solo quando il file del gestore indicherà un indirizzo proprio. Scegli un altro prodotto.",
+      "invalid_metering_code": "Non è un numero di punto di misurazione. Ha 33 caratteri e inizia con CH.",
+      "invalid_auth": "La chiave è stata rifiutata. Verificare la chiave e che appartenga a questo punto di misurazione.",
+      "access_cannot_connect": "La piattaforma dei prezzi non era raggiungibile o non ha dato una risposta utilizzabile. Riprovare più tardi.",
+      "access_no_prices": "La chiave funziona, ma oggi non ci sono prezzi per questo punto di misurazione. Il contratto per la tariffa dinamica è già iniziato?"
     }
   },
   "options": {
@@ -80,11 +109,27 @@
           "municipal_levy_vat_exempt_rp": "Parte della tassa comunale fatturata senza IVA (ct./kWh)"
         },
         "description": "Oneri nazionali, aliquota IVA e l'importo esente da IVA valgono per i sensori di prezzo combinati. Per una voce basata sul file tariffario di {operator}, il comune e i prodotti tariffari energia e rete possono essere scelti di nuovo qui dal file attuale: gli operatori rinominano i prodotti o ristrutturano il file da un anno all'altro, e i sensori di prezzo combinati restano non disponibili finché non vengono scelti i nomi attuali. Se il file elenca tasse cantonali, seleziona quelle sulla tua fattura e, tra queste, quelle fatturate senza IVA. Se il file elenca più tasse comunali per il tuo comune, seleziona quella o quelle sulla tua fattura – vengono sommate; senza scelta vale il record che corrisponde al prodotto tariffario rete, se il file permette di riconoscerlo. Ognuna di queste modifiche ricarica la voce; gli ID delle entità e la cronologia vengono mantenuti. Se il suo comune non è nell'elenco, scelga l'ultima voce: i gestori indicano spesso solo i comuni che riscuotono un tributo, e in tal caso non viene aggiunto alcun tributo comunale."
+      },
+      "access": {
+        "title": "{operator}: accesso ai prezzi",
+        "description": "{operator} comunica i prezzi di questa tariffa dinamica solo ai propri clienti. Inserire la chiave (token API) ricevuta da {operator} e il numero del punto di misurazione, riportato sulla fattura. Entrambi restano in questo Home Assistant e vengono inviati solo a portal.dynamische-stromtarife.ch, la piattaforma su cui il gestore pubblica i prezzi.",
+        "data": {
+          "access_key": "Chiave (token API)",
+          "metering_code": "Numero del punto di misurazione"
+        },
+        "data_description": {
+          "access_key": "Dal portale clienti o dal servizio clienti del gestore. Se una chiave è già salvata, lasciare vuoto il campo per mantenerla.",
+          "metering_code": "33 caratteri, inizia con CH. Spazi e punti non contano."
+        }
       }
     },
     "error": {
       "already_configured": "Un'altra voce utilizza già questo comune e questi prodotti tariffari.",
-      "dynamic_prices_shared": "{operator} pubblica «{product}» allo stesso indirizzo di un'altra sua tariffa dinamica. I prezzi letti lì non si possono distinguere e potrebbero essere quelli dell'altra tariffa. Il prodotto sarà utilizzabile solo quando il file del gestore indicherà un indirizzo proprio. Scegli un altro prodotto."
+      "dynamic_prices_shared": "{operator} pubblica «{product}» allo stesso indirizzo di un'altra sua tariffa dinamica. I prezzi letti lì non si possono distinguere e potrebbero essere quelli dell'altra tariffa. Il prodotto sarà utilizzabile solo quando il file del gestore indicherà un indirizzo proprio. Scegli un altro prodotto.",
+      "invalid_metering_code": "Non è un numero di punto di misurazione. Ha 33 caratteri e inizia con CH.",
+      "invalid_auth": "La chiave è stata rifiutata. Verificare la chiave e che appartenga a questo punto di misurazione.",
+      "access_cannot_connect": "La piattaforma dei prezzi non era raggiungibile o non ha dato una risposta utilizzabile. Riprovare più tardi.",
+      "access_no_prices": "La chiave funziona, ma oggi non ci sono prezzi per questo punto di misurazione. Il contratto per la tariffa dinamica è già iniziato?"
     }
   },
   "entity": {

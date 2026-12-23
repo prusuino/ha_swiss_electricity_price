@@ -17,6 +17,7 @@ choosing.
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
@@ -28,6 +29,9 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 from homeassistant.util import dt as dt_util
 
@@ -42,6 +46,7 @@ except ImportError:  # pragma: no cover - older Home Assistant
 _LISTENER_RELOADS = False
 
 from .const import (
+    CONF_ACCESS_KEY,
     CONF_CANTONAL_LEVIES,
     CONF_CANTONAL_LEVIES_VAT_EXEMPT,
     CONF_ENERGY_PRODUCT,
@@ -53,6 +58,7 @@ from .const import (
     CONF_MANUAL_HIGH_TO,
     CONF_MANUAL_HIGH_WEEKDAYS,
     CONF_MANUAL_LOW_RP,
+    CONF_METERING_CODE,
     CONF_MUNICIPAL_LEVIES,
     CONF_MUNICIPALITY,
     CONF_NATIONAL_LEVIES_RP,
@@ -80,7 +86,18 @@ from .directory import (
     async_resolve_tariff_url,
     async_verify_direct_links,
 )
-from .dynamic_prices import COMPONENTS, async_fetch_slots, dynamic_url, is_dynamic, shared_address
+from .dynamic_prices import (
+    COMPONENTS,
+    AccessDenied,
+    async_fetch_meter_slots,
+    async_fetch_slots,
+    clean_access_key,
+    clean_metering_code,
+    dynamic_url,
+    is_dynamic,
+    needs_access,
+    shared_address,
+)
 from .levies import national_levies_of
 from .localization import t
 from .municipal_levy import choice_records, is_levy_product, needs_choice, offers_choice, record_labels
@@ -253,6 +270,46 @@ def _cantonal_selector(cantonal: dict[str, dict[str, Any]]) -> SelectSelector:
     )
 
 
+def _access_schema(metering_code: str, has_key: bool) -> vol.Schema:
+    """The key and the metering point number. A stored key is not sent to
+    the browser: the field stays empty then, and may be left so."""
+    key_field = vol.Optional(CONF_ACCESS_KEY) if has_key else vol.Required(CONF_ACCESS_KEY)
+    return vol.Schema(
+        {
+            key_field: TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="off")),
+            vol.Required(CONF_METERING_CODE, default=metering_code): str,
+        }
+    )
+
+
+async def _async_check_access(
+    hass: HomeAssistant, user_input: dict[str, Any], stored: Mapping[str, Any], components: Iterable[str], prices_needed: bool = True
+) -> tuple[dict[str, str], str | None]:
+    """Try what was entered on the platform itself: the values to store,
+    and the error to show, if any. `prices_needed` is False where only the
+    key is in question: a contract may have no prices on a given day."""
+    metering_code = clean_metering_code(user_input[CONF_METERING_CODE])
+    if metering_code is None:
+        return {}, "invalid_metering_code"
+    access_key = clean_access_key(user_input.get(CONF_ACCESS_KEY) or "") or stored.get(CONF_ACCESS_KEY, "")
+    if not access_key:
+        return {}, "invalid_auth"
+    session = async_get_clientsession(hass)
+    for component in components:
+        try:
+            slots = await async_fetch_meter_slots(
+                session, component, dt_util.now(), access_key, metering_code, OPERATOR_REQUEST_HEADERS
+            )
+        except AccessDenied:
+            return {}, "invalid_auth"
+        except Exception as err:  # noqa: BLE001 - any other failure is reported the same way
+            _LOGGER.debug("Prices of the metering point not readable: %s", err)
+            return {}, "access_cannot_connect"
+        if not slots and prices_needed:
+            return {}, "access_no_prices"
+    return {CONF_ACCESS_KEY: access_key, CONF_METERING_CODE: metering_code}, None
+
+
 class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
     """Setup wizard: search + pick a grid operator, then a municipality + customer tariff."""
 
@@ -266,6 +323,34 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         self._raw: dict[str, Any] | None = None
         self._verified: set[str] = set()
         self._location: dict[str, Any] | None = None
+        # What the operator hands out per metering point, of the chosen products.
+        self._access_components: list[str] = []
+
+    # ------------------------------------------------------------ reauthentication
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        """The operator refuses the customer's key."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            # An empty key means "the same one": a wrong metering point
+            # number is refused in the same way as a wrong key.
+            access, error = await _async_check_access(self.hass, user_input, entry.data, ["grid"], prices_needed=False)
+            if error is None:
+                self.hass.config_entries.async_update_entry(entry, data={**entry.data, **access})
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="reauth_successful")
+            errors["base"] = error
+        typed = (user_input or {}).get(CONF_METERING_CODE)
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=_access_schema(typed or entry.data.get(CONF_METERING_CODE, ""), CONF_ACCESS_KEY in entry.data),
+            errors=errors,
+            description_placeholders={"operator": entry.data[CONF_OPERATOR_NAME]},
+        )
 
     # ------------------------------------------------------------ reconfigure
 
@@ -446,7 +531,8 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         """The name of a chosen dynamic product whose prices cannot be read
         right now, or None. Asked before the entry is created, so that a
         product the operator lists but does not publish prices for does
-        not end in an entry without a price."""
+        not end in an entry without a price. Prices handed out per
+        metering point are checked in the step that asks for the key."""
         assert self._raw is not None
         session = async_get_clientsession(self.hass)
         for tariff_type, name in (("electricity", energy_product), ("grid", grid_product)):
@@ -459,6 +545,8 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
                 # can be used: there is nowhere to read its prices from.
                 _LOGGER.debug("Dynamic prices of %s not readable: the tariff file names no usable address", name)
                 return name
+            if needs_access(url):
+                continue
             try:
                 slots = await async_fetch_slots(session, url, COMPONENTS[tariff_type], dt_util.now(), OPERATOR_REQUEST_HEADERS)
             except Exception as err:  # noqa: BLE001 - any failure is reported the same way
@@ -530,13 +618,14 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
                     CONF_VAT_EXEMPT_LEVIES_RP: DEFAULT_VAT_EXEMPT_LEVIES_RP,
                 },
             }
-            # Several municipal levies and nothing that tells which one
-            # applies: ask. Also when reconfiguring an entry that carries
-            # such a choice, so that it is not dropped silently.
-            levy = _municipal_levy(self._raw, municipality, user_input[CONF_GRID_PRODUCT])
-            if needs_choice(levy) or (offers_choice(levy) and self._kept_municipal_levies(levy)):
-                return await self.async_step_municipal()
-            return await self._async_after_municipal()
+            self._access_components = [
+                COMPONENTS[tariff_type]
+                for tariff_type, field in (("electricity", CONF_ENERGY_PRODUCT), ("grid", CONF_GRID_PRODUCT))
+                if (record := _dynamic_record(self._raw, tariff_type, user_input[field])) and needs_access(dynamic_url(record))
+            ]
+            if self._access_components:
+                return await self.async_step_access()
+            return await self._async_after_location()
 
         chosen = user_input or {}
         fields: dict[Any, Any] = {}
@@ -556,6 +645,38 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
             description_placeholders=placeholders,
         )
+
+    async def async_step_access(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Only for a dynamic product whose prices the operator hands out
+        to its customers alone: the key and the metering point number."""
+        assert self._location is not None
+        data = self._location["data"]
+        stored = self._entry.data if self._entry is not None else {}
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            access, error = await _async_check_access(self.hass, user_input, stored, self._access_components)
+            if error is None:
+                data.update(access)
+                return await self._async_after_location()
+            errors["base"] = error
+        typed = (user_input or {}).get(CONF_METERING_CODE)
+        return self.async_show_form(
+            step_id="access",
+            data_schema=_access_schema(typed or stored.get(CONF_METERING_CODE, ""), CONF_ACCESS_KEY in stored),
+            errors=errors,
+            description_placeholders={"operator": data[CONF_OPERATOR_NAME]},
+        )
+
+    async def _async_after_location(self) -> ConfigFlowResult:
+        assert self._raw is not None and self._location is not None
+        data = self._location["data"]
+        # Several municipal levies and nothing that tells which one
+        # applies: ask. Also when reconfiguring an entry that carries
+        # such a choice, so that it is not dropped silently.
+        levy = _municipal_levy(self._raw, data[CONF_MUNICIPALITY], data[CONF_GRID_PRODUCT])
+        if needs_choice(levy) or (offers_choice(levy) and self._kept_municipal_levies(levy)):
+            return await self.async_step_municipal()
+        return await self._async_after_municipal()
 
     def _create_location_entry(self) -> ConfigFlowResult:
         assert self._location is not None
@@ -745,6 +866,11 @@ class ElcomTariffOptionsFlow(OptionsFlow):
     the current names are chosen — which used to take removing the entry
     and setting it up again, losing renames and history."""
 
+    def __init__(self) -> None:
+        # The checked input of the first step, while the key is asked for.
+        self._pending: tuple[dict[str, Any], dict[str, Any]] | None = None
+        self._access_components: list[str] = []
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         entry = self.config_entry
         errors: dict[str, str] = {}
@@ -804,34 +930,25 @@ class ElcomTariffOptionsFlow(OptionsFlow):
                     new_data[CONF_CANTONAL_LEVIES_VAT_EXEMPT] = [
                         n for n in user_input.get(CONF_CANTONAL_LEVIES_VAT_EXEMPT, []) if n in chosen
                     ]
-                if new_data != dict(entry.data):
-                    unique_id = _unique_id(
-                        new_data[CONF_OPERATOR_ID],
-                        new_data.get(CONF_MUNICIPALITY, ""),
-                        new_data[CONF_ENERGY_PRODUCT],
-                        new_data[CONF_GRID_PRODUCT],
-                    )
-                    if any(
-                        e.unique_id == unique_id and e.entry_id != entry.entry_id
-                        for e in self.hass.config_entries.async_entries(DOMAIN)
-                    ):
-                        errors["base"] = "already_configured"
-                    else:
-                        self.hass.config_entries.async_update_entry(
-                            entry,
-                            data=new_data,
-                            unique_id=unique_id,
-                            title=_entry_title(
-                                self.hass,
-                                new_data[CONF_OPERATOR_NAME],
-                                new_data.get(CONF_MUNICIPALITY, ""),
-                                new_data[CONF_ENERGY_PRODUCT],
-                            ),
-                        )
-                        # The chosen products feed the combined-price sensors,
-                        # the base-fee defaults, the device name and the
-                        # high-tariff binary sensor: a reload applies them all.
-                        self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                self._access_components = [
+                    product["dynamic_component"]
+                    for kind, field in (("energy", CONF_ENERGY_PRODUCT), ("grid", CONF_GRID_PRODUCT))
+                    if (product := data[kind].get(new_data[field], {})).get("dynamic_access")
+                ]
+                if not self._access_components:
+                    # No product that needs them: the key is not kept.
+                    new_data.pop(CONF_ACCESS_KEY, None)
+                    new_data.pop(CONF_METERING_CODE, None)
+                if new_data != dict(entry.data) and any(
+                    e.unique_id == self._new_unique_id(new_data) and e.entry_id != entry.entry_id
+                    for e in self.hass.config_entries.async_entries(DOMAIN)
+                ):
+                    errors["base"] = "already_configured"
+                elif self._access_components:
+                    self._pending = (new_data, options)
+                    return await self.async_step_access()
+                else:
+                    return self._save(new_data, options)
             if not errors:
                 return self.async_create_entry(title="", data=options)
 
@@ -880,4 +997,49 @@ class ElcomTariffOptionsFlow(OptionsFlow):
             data_schema=vol.Schema(fields),
             errors=errors,
             description_placeholders=placeholders,
+        )
+
+    @staticmethod
+    def _new_unique_id(data: dict[str, Any]) -> str:
+        return _unique_id(
+            data[CONF_OPERATOR_ID], data.get(CONF_MUNICIPALITY, ""), data[CONF_ENERGY_PRODUCT], data[CONF_GRID_PRODUCT]
+        )
+
+    def _save(self, new_data: dict[str, Any], options: dict[str, Any]) -> ConfigFlowResult:
+        entry = self.config_entry
+        if new_data != dict(entry.data):
+            self.hass.config_entries.async_update_entry(
+                entry,
+                data=new_data,
+                unique_id=self._new_unique_id(new_data),
+                title=_entry_title(
+                    self.hass,
+                    new_data[CONF_OPERATOR_NAME],
+                    new_data.get(CONF_MUNICIPALITY, ""),
+                    new_data[CONF_ENERGY_PRODUCT],
+                ),
+            )
+            # The chosen products feed the combined-price sensors, the
+            # base-fee defaults, the device name and the high-tariff binary
+            # sensor: a reload applies them all.
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_create_entry(title="", data=options)
+
+    async def async_step_access(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """The key and the metering point number, where a chosen product
+        needs them. A stored key stays when its field is left empty."""
+        assert self._pending is not None
+        new_data, options = self._pending
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            access, error = await _async_check_access(self.hass, user_input, new_data, self._access_components)
+            if error is None:
+                return self._save({**new_data, **access}, options)
+            errors["base"] = error
+        typed = (user_input or {}).get(CONF_METERING_CODE)
+        return self.async_show_form(
+            step_id="access",
+            data_schema=_access_schema(typed or new_data.get(CONF_METERING_CODE, ""), CONF_ACCESS_KEY in new_data),
+            errors=errors,
+            description_placeholders={"operator": new_data[CONF_OPERATOR_NAME]},
         )

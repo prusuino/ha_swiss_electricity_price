@@ -35,7 +35,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
-from aiohttp import ClientTimeout
+from aiohttp import ClientSession, ClientTimeout
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -47,6 +47,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_ACCESS_KEY,
     CONF_CANTONAL_LEVIES,
     CONF_ENERGY_PRODUCT,
     CONF_GRID_PRODUCT,
@@ -56,6 +57,7 @@ from .const import (
     CONF_MANUAL_HIGH_TO,
     CONF_MANUAL_HIGH_WEEKDAYS,
     CONF_MANUAL_LOW_RP,
+    CONF_METERING_CODE,
     CONF_MUNICIPAL_LEVIES,
     CONF_MUNICIPALITY,
     CONF_NATIONAL_LEVIES_RP,
@@ -78,10 +80,14 @@ from .directory import async_fetch_operator_url, async_resolve_tariff_url
 from .dynamic_prices import (
     COMPONENTS,
     LEVEL_DYNAMIC,
+    AccessDenied,
+    async_fetch_meter_slots,
     async_fetch_slots,
+    correct_tariff_types,
     dynamic_url,
     is_dynamic,
     merge_slots,
+    needs_access,
     next_read_delay,
     shared_address,
     slot_at,
@@ -407,6 +413,8 @@ def decode_tariff_file(body: bytes) -> dict[str, Any]:
                     data[key] = [*data[key], *value]
                 else:
                     data.setdefault(key, value)
+    if isinstance(data, dict):
+        correct_tariff_types(data.get("tariffs"))
     return data
 
 
@@ -533,6 +541,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         # read of the tariff file, which builds the products anew.
         self._dynamic_store: dict[tuple[str, str], list[dict[str, Any]]] = {}
         self._dynamic_failed: set[tuple[str, str]] = set()
+        self._dynamic_denied = False
         self._dynamic_read_at: dict[tuple[str, str], datetime] = {}
         # The tariff file as last read (`raw`), with where and when.
         self._file: dict[str, Any] | None = None
@@ -578,15 +587,23 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         known: the prices of the hours ahead were published before. It is
         logged once, and once more when the prices are back. A product
         that shares its address with another one is not read: the answer
-        may well be the other one's prices."""
+        may well be the other one's prices. Where the operator refuses the
+        customer's key, a new one is asked for."""
         now = dt_util.now()
+        denied = False
         session = async_get_clientsession(self.hass)
         for product in self._readable_dynamic_products(data):
             key = (product["dynamic_url"], product["dynamic_component"])
             problem: str | None = None
             fresh: list[dict[str, Any]] = []
             try:
-                fresh = await async_fetch_slots(session, key[0], key[1], now, OPERATOR_REQUEST_HEADERS)
+                if product.get("dynamic_access"):
+                    fresh = await self._async_fetch_with_access(session, key[1], now)
+                else:
+                    fresh = await async_fetch_slots(session, key[0], key[1], now, OPERATOR_REQUEST_HEADERS)
+            except AccessDenied as err:
+                problem = str(err)
+                denied = True
             except Exception as err:  # noqa: BLE001 - any failure means "keep the prices already known"
                 problem = f"{type(err).__name__}: {err}"
             else:
@@ -601,7 +618,19 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
                 self._dynamic_failed.discard(key)
                 _LOGGER.info("%s: dynamic prices are being read again from %s", self.config_entry.title, key[0])
             self._dynamic_read_at[key] = now
+        self._dynamic_denied = denied
+        if denied:
+            self.config_entry.async_start_reauth(self.hass)
         self._apply_dynamic(data)
+
+    async def _async_fetch_with_access(self, session: ClientSession, component: str, now: datetime) -> list[dict[str, Any]]:
+        """The prices of the entry's metering point. An entry without a
+        key is one whose product came to need it with a new file."""
+        entry_data = self.config_entry.data
+        access_key, metering_code = entry_data.get(CONF_ACCESS_KEY), entry_data.get(CONF_METERING_CODE)
+        if not access_key or not metering_code:
+            raise AccessDenied("the operator's key and the metering point number are missing")
+        return await async_fetch_meter_slots(session, component, now, access_key, metering_code, OPERATOR_REQUEST_HEADERS)
 
     def _readable_dynamic_products(self, data: dict[str, Any]) -> list[dict[str, Any]]:
         return [product for product in self._dynamic_products(data) if not product.get("dynamic_shared")]
@@ -632,6 +661,10 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             next_read_delay(product.get("slots") or [], now) if product.get("read_at") else timedelta(0)
             for product in products
         )
+        if self._dynamic_denied:
+            # Asking again with the same key is of little use; a new one
+            # reloads the entry.
+            delay = max(delay, timedelta(hours=1))
         when = now + delay + timedelta(seconds=random.uniform(5, 120))
         self._unsub_dynamic_timer = async_track_point_in_time(self.hass, self._async_dynamic_due, when)
 
@@ -1370,6 +1403,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             **cls._parse_time_tariff({**t, "prices": {**(t.get("prices") or {}), "energy": []}}),
             "dynamic": True,
             "dynamic_url": dynamic_url(t),
+            "dynamic_access": needs_access(dynamic_url(t)),
             "dynamic_component": COMPONENTS[t["tariffType"]],
             "slots": [],
         }

@@ -46,13 +46,38 @@
           "manual_high_weekdays": "High tariff applies on",
           "manual_grid_fee_chf": "Monthly base/grid fee (CHF/month, optional)"
         }
+      },
+      "access": {
+        "title": "{operator}: access to the prices",
+        "description": "{operator} hands the prices of this dynamic tariff out to its own customers only. Enter the key (API token) {operator} gave you and the number of your metering point, which is on your bill. Both stay in your Home Assistant and are sent only to portal.dynamische-stromtarife.ch, the platform the operator publishes its prices on.",
+        "data": {
+          "access_key": "Key (API token)",
+          "metering_code": "Metering point number"
+        },
+        "data_description": {
+          "access_key": "From your operator's customer portal or customer service. If a key is stored already, leave the field empty to keep it.",
+          "metering_code": "33 characters, starting with CH. Spaces and dots do not matter."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Access to the prices refused",
+        "description": "{operator} no longer accepts the stored key for your metering point, or none is stored. Enter the key (API token) and the metering point number again. To keep the stored key, leave its field empty. Prices already read stay in use until then.",
+        "data": {
+          "access_key": "Key (API token)",
+          "metering_code": "Metering point number"
+        },
+        "data_description": {
+          "access_key": "From your operator's customer portal or customer service. If a key is stored already, leave the field empty to keep it.",
+          "metering_code": "33 characters, starting with CH. Spaces and dots do not matter."
+        }
       }
     },
     "abort": {
       "already_configured": "This grid operator is already configured with the same municipality and tariff products (or already has a manual entry).",
       "cannot_connect": "The ElCom operator directory could not be retrieved.",
       "no_data": "The ElCom operator directory contains no operators for the current year.",
-      "reconfigure_successful": "The entry was updated and the integration reloaded."
+      "reconfigure_successful": "The entry was updated and the integration reloaded.",
+      "reauth_successful": "The access was updated and the integration reloaded."
     },
     "error": {
       "no_matches": "No operator matches that search. Change the search text above and submit again.",
@@ -60,7 +85,11 @@
       "invalid_time": "Please enter times in HH:MM format (e.g. 06:00).",
       "choose_levy": "Tick at least one municipal levy.",
       "dynamic_prices_unavailable": "{operator} lists \"{product}\" as a dynamic tariff, but its prices could not be read just now. Try again later, or choose another product.",
-      "dynamic_prices_shared": "{operator} publishes \"{product}\" at the same address as another of its dynamic tariffs, so the prices read there cannot be told apart and may belong to the other tariff. It cannot be used until the operator's file names an address of its own. Choose another product."
+      "dynamic_prices_shared": "{operator} publishes \"{product}\" at the same address as another of its dynamic tariffs, so the prices read there cannot be told apart and may belong to the other tariff. It cannot be used until the operator's file names an address of its own. Choose another product.",
+      "invalid_metering_code": "This is not a metering point number. It has 33 characters and starts with CH.",
+      "invalid_auth": "The key was refused. Check the key, and that it belongs to this metering point.",
+      "access_cannot_connect": "The platform with the prices could not be reached or gave no usable answer. Try again later.",
+      "access_no_prices": "The key works, but there are no prices for this metering point today. Has your contract for the dynamic tariff started yet?"
     }
   },
   "options": {
@@ -80,11 +109,27 @@
           "municipal_levy_vat_exempt_rp": "Part of the municipal levy billed without VAT (Rp/kWh)"
         },
         "description": "National levies, VAT rate and the amount exempt from VAT apply to the combined price sensors. For an entry based on the tariff file of {operator}, the municipality and the energy and grid tariff product can be re-selected here from the file as it is today: operators rename products or restructure their file from one year to the next, and the combined price sensors stay unavailable until the current names are chosen. If the file lists cantonal levies, tick the ones on your bill and, among those, the ones billed without VAT. If the file lists several municipal levies for your municipality, tick the one(s) on your bill — they are added up; with none ticked, the record that belongs to the grid tariff product is used where the file tells which one that is. Changing any of these reloads the entry; entity ids and history are kept. If your municipality is not in the list, choose the last entry: operators often name only the municipalities that charge a levy, and no municipal levy is added then."
+      },
+      "access": {
+        "title": "{operator}: access to the prices",
+        "description": "{operator} hands the prices of this dynamic tariff out to its own customers only. Enter the key (API token) {operator} gave you and the number of your metering point, which is on your bill. Both stay in your Home Assistant and are sent only to portal.dynamische-stromtarife.ch, the platform the operator publishes its prices on.",
+        "data": {
+          "access_key": "Key (API token)",
+          "metering_code": "Metering point number"
+        },
+        "data_description": {
+          "access_key": "From your operator's customer portal or customer service. If a key is stored already, leave the field empty to keep it.",
+          "metering_code": "33 characters, starting with CH. Spaces and dots do not matter."
+        }
       }
     },
     "error": {
       "already_configured": "Another entry already uses this municipality and these tariff products.",
-      "dynamic_prices_shared": "{operator} publishes \"{product}\" at the same address as another of its dynamic tariffs, so the prices read there cannot be told apart and may belong to the other tariff. It cannot be used until the operator's file names an address of its own. Choose another product."
+      "dynamic_prices_shared": "{operator} publishes \"{product}\" at the same address as another of its dynamic tariffs, so the prices read there cannot be told apart and may belong to the other tariff. It cannot be used until the operator's file names an address of its own. Choose another product.",
+      "invalid_metering_code": "This is not a metering point number. It has 33 characters and starts with CH.",
+      "invalid_auth": "The key was refused. Check the key, and that it belongs to this metering point.",
+      "access_cannot_connect": "The platform with the prices could not be reached or gave no usable answer. Try again later.",
+      "access_no_prices": "The key works, but there are no prices for this metering point today. Has your contract for the dynamic tariff started yet?"
     }
   },
   "entity": {

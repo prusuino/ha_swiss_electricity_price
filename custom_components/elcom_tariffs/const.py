@@ -56,6 +56,12 @@ CONF_CANTONAL_LEVIES = "cantonal_levies"
 # Configure dialog. Absent or empty: the record is found by itself (the
 # only one, or the one with the customer type of the chosen grid product).
 CONF_MUNICIPAL_LEVIES = "municipal_levies"
+# Where the operator hands its dynamic prices out to its customers only
+# (see dynamic_prices.needs_access): the customer's own key and the number
+# of the metering point. Entry data, asked for at setup, in the Configure
+# dialog and when the key is refused; absent on every other entry.
+CONF_ACCESS_KEY = "access_key"
+CONF_METERING_CODE = "metering_code"
 CONF_CANTONAL_LEVIES_VAT_EXEMPT = "cantonal_levies_vat_exempt"
 # An amount in Rp/kWh added after VAT (a cantonal tax the operator's
 # file does not carry); option, adjustable, default 0.

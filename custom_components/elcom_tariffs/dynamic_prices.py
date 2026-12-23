@@ -33,17 +33,24 @@ the levies and VAT are worked out exactly as for every other product. The
 operator's own `integrated` figure is not used: it is the sum of energy
 and grid and carries neither VAT nor the municipal and cantonal levies.
 
-Pure functions, no Home Assistant imports, apart from the one fetch.
+Some operators do not publish the prices openly: AEW, EW Höfe and Energie
+Thun (tariffs 2027) have them on the Innostrom platform, which answers only
+with the customer's own key and metering point number. Their files name a
+page about it instead of an address of prices; `needs_access` recognises
+those, and `async_fetch_meter_slots` reads the platform's interface.
+
+Pure functions, no Home Assistant imports, apart from the two fetches.
 """
 from __future__ import annotations
 
 import math
+import re
 from bisect import bisect_right
 from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from aiohttp import ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientSession, ClientTimeout
 
 # The answer's component for a product of a given type in the tariff file.
 COMPONENTS = {"electricity": "electricity", "grid": "grid"}
@@ -84,6 +91,37 @@ _STANDARD_RULES = {
     "api.tariffs.ekz.ch/v1/tariffs": {"hour": 20, "grid": "EKZ Netz 400ST", "electricity": "EKZ Energie Erneuerbar"},
 }
 
+# What has to be added to a request so that the answer holds the price of
+# the product. BKW answers with the feed-in tariff unless asked for `grid`.
+# Its grid tariff "Sonne scheint" (from 2027) has its discount in five
+# regions, and at the time of writing the answer is empty, so it is not
+# known how the regions are told apart there. Until it is, different prices
+# for one quarter-hour count as no price from these addresses.
+_REQUEST_QUERY = {
+    "api.bkw.ch/api/dyntariffs/v1/tariffs": {"tariff_type": "grid"},
+}
+
+# The Innostrom platform (https://portal.dynamische-stromtarife.ch/docs/apiv2):
+# prices per metering point, with the customer's key. The operators name
+# different pages of it in their files, AEW one of its own website.
+_ACCESS_HOST = "portal.dynamische-stromtarife.ch"
+_ACCESS_PAGES = {"aew.ch/dynamic", "www.aew.ch/dynamic"}
+_ACCESS_URL = f"https://{_ACCESS_HOST}/api/v2/metering_code"
+# `dso` is the grid price with the national levies, as for the other
+# operators; `grid` there is the grid price alone.
+_ACCESS_TARIFF_TYPES = {"electricity": "electricity", "grid": "dso"}
+
+_METERING_CODE = re.compile(r"CH[0-9A-Z]{31}")
+
+
+class AccessDenied(Exception):
+    """The key was refused, or does not belong to the metering point."""
+
+
+class PricesUnreadable(Exception):
+    """The platform answered, but not with prices."""
+
+
 # How long to wait for the next read: an hour as a rule (the next day's
 # prices appear some time in the afternoon or evening, at an hour that
 # differs per operator), sooner while the present moment has no price, and
@@ -120,6 +158,46 @@ def dynamic_url(record: dict[str, Any]) -> str | None:
     return url
 
 
+def needs_access(url: str | None) -> bool:
+    """True for an address behind which the prices are handed out per
+    metering point, with the customer's own key."""
+    if not url:
+        return False
+    parts = urlsplit(url)
+    host = parts.netloc.lower()
+    return host == _ACCESS_HOST or host + parts.path.rstrip("/").lower() in _ACCESS_PAGES
+
+
+def clean_metering_code(value: str) -> str | None:
+    """A metering point number as typed off a bill, without the spaces and
+    dots it is printed with, or None when it cannot be one (33 characters,
+    "CH" first)."""
+    code = re.sub(r"[\s.\-]", "", value).upper()
+    return code if _METERING_CODE.fullmatch(code) else None
+
+
+def clean_access_key(value: str) -> str:
+    """A key as pasted: without the word "Bearer" and without white space,
+    which it cannot contain."""
+    return re.sub(r"\s", "", re.sub(r"^\s*bearer\s+", "", value, flags=re.IGNORECASE))
+
+
+def correct_tariff_types(records: object) -> None:
+    """Energie Thun lists its dynamic grid tariff "Netznutzung Haushalt
+    dynamisch" as an energy product (file 2027). Such a record is put
+    among the grid products, in place, before anything reads the file."""
+    if not isinstance(records, list):
+        return
+    for record in records:
+        if (
+            isinstance(record, dict)
+            and record.get("tariffType") == "electricity"
+            and is_dynamic(record)
+            and str(record.get("tariffName") or "").strip().lower().startswith("netznutzung")
+        ):
+            record["tariffType"] = "grid"
+
+
 def _address_key(url: str) -> str:
     """An address without its scheme and a trailing slash, for comparing."""
     parts = urlsplit(url)
@@ -133,12 +211,14 @@ def shared_address(records: list[dict[str, Any]]) -> set[tuple[str, str]]:
     type: `(tariffType, tariffName)` each. The address answers for one
     product only, and nothing in the file says for which. Where that has
     been checked (`_ANSWERS_FOR`), the product it answers for stays
-    usable; otherwise all that share the address are named."""
+    usable; otherwise all that share the address are named. Products read
+    per metering point are never among them: the metering point tells
+    which prices are meant."""
     groups: dict[tuple[str, str], list[str]] = {}
     for record in records:
         url = dynamic_url(record) if is_dynamic(record) else None
         name = record.get("tariffName") or ""
-        if url is None or not name:
+        if url is None or not name or needs_access(url):
             continue
         names = groups.setdefault((str(record.get("tariffType")), _address_key(url)), [])
         if name not in names:
@@ -206,7 +286,9 @@ def request_url(url: str, now: datetime) -> str:
     put into the address (EKZ names the tariff there) is kept."""
     start, end = request_window(now)
     parts = urlsplit(url)
+    extra = _REQUEST_QUERY.get(parts.netloc.lower() + parts.path.rstrip("/"), {})
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in ("start_timestamp", "end_timestamp")]
+    query += [(k, v) for k, v in extra.items() if k not in dict(query)]
     query += [("start_timestamp", start.isoformat(timespec="seconds")), ("end_timestamp", end.isoformat(timespec="seconds"))]
     return urlunsplit(parts._replace(query=urlencode(query)))
 
@@ -221,17 +303,19 @@ def _timestamp(value: object) -> datetime | None:
     return moment if moment.tzinfo is not None else None
 
 
-def _kwh_price(component: object) -> float | None:
+def _kwh_price(component: object, unambiguous: bool = False) -> float | None:
     """The CHF/kWh figure of one component; its other figures (a base
     price per month, `CHF_m`) are not a price per kWh. Version 2.0.1 of the
     format gives a component as an object whose `energy` holds the figure
-    (see the module text); a list as before is read as before."""
+    (see the module text); a list as before is read as before. The first
+    figure counts, or none where different ones are not acceptable."""
     if isinstance(component, dict):
         component = component.get("energy") if "unit" not in component else [component]
         if isinstance(component, dict):
             component = [component]
     if not isinstance(component, list):
         return None
+    found: set[float] = set()
     for item in component:
         if not isinstance(item, dict) or str(item.get("unit") or "").strip().lower() not in _KWH_UNITS:
             continue
@@ -239,28 +323,38 @@ def _kwh_price(component: object) -> float | None:
             value = float(item["value"])
         except (KeyError, TypeError, ValueError):
             return None
-        return value if math.isfinite(value) else None
-    return None
+        if not math.isfinite(value):
+            return None
+        if not unambiguous:
+            return value
+        found.add(value)
+    return found.pop() if len(found) == 1 else None
 
 
-def parse_slots(payload: object, component: str) -> list[dict[str, Any]]:
+def parse_slots(payload: object, component: str, unambiguous: bool = False) -> list[dict[str, Any]]:
     """The answer's periods that carry a price for `component`, in order:
     `start`, `end` (aware datetimes) and `rp_kwh`. A period that cannot be
     read is left out rather than failing the whole answer. A price may be
-    negative (one operator's dynamic grid price is, in hours of surplus)."""
+    negative (one operator's dynamic grid price is, in hours of surplus).
+    Of a period given twice the later one counts; with `unambiguous` it is
+    left out if the prices differ."""
     prices = payload.get("prices") if isinstance(payload, dict) else None
     if not isinstance(prices, list):
         return []
     slots: dict[datetime, dict[str, Any]] = {}
+    ambiguous: set[datetime] = set()
     for item in prices:
         if not isinstance(item, dict):
             continue
         start, end = _timestamp(item.get("start_timestamp")), _timestamp(item.get("end_timestamp"))
-        value = next((_kwh_price(item[key]) for key in _ANSWER_KEYS.get(component, (component,)) if key in item), None)
+        value = next((_kwh_price(item[key], unambiguous) for key in _ANSWER_KEYS.get(component, (component,)) if key in item), None)
         if start is None or end is None or end <= start or value is None:
             continue
-        slots[start] = {"start": start, "end": end, "rp_kwh": round(value * 100, 4)}
-    return [slots[start] for start in sorted(slots)]
+        slot = {"start": start, "end": end, "rp_kwh": round(value * 100, 4)}
+        if unambiguous and slots.get(start, slot)["rp_kwh"] != slot["rp_kwh"]:
+            ambiguous.add(start)
+        slots[start] = slot
+    return [slots[start] for start in sorted(slots) if start not in ambiguous]
 
 
 def merge_slots(old: list[dict[str, Any]], new: list[dict[str, Any]], now: datetime) -> list[dict[str, Any]]:
@@ -313,4 +407,45 @@ async def async_fetch_slots(session: ClientSession, url: str, component: str, no
     async with session.get(request_url(url, now), headers=headers, timeout=ClientTimeout(total=25)) as response:
         response.raise_for_status()
         payload = await response.json(content_type=None)
+    parts = urlsplit(url)
+    return parse_slots(payload, component, unambiguous=parts.netloc.lower() + parts.path.rstrip("/") in _REQUEST_QUERY)
+
+
+async def async_fetch_meter_slots(
+    session: ClientSession, component: str, now: datetime, access_key: str, metering_code: str, headers: dict[str, str] | None = None
+) -> list[dict[str, Any]]:
+    """Read the prices of a metering point for today and tomorrow. The key
+    goes to the platform's own address and nowhere else: the address in
+    the operator's file is not used, and a redirect is not followed. No
+    error raised here carries the metering point number, which is part of
+    the request's address."""
+    start, end = request_window(now)
+    params = {
+        "tariff_type": _ACCESS_TARIFF_TYPES[component],
+        "start_timestamp": start.isoformat(timespec="seconds"),
+        "end_timestamp": end.isoformat(timespec="seconds"),
+        "metering_code": metering_code,
+    }
+    try:
+        async with session.get(
+            _ACCESS_URL,
+            params=params,
+            headers={**(headers or {}), "Authorization": f"Bearer {access_key}"},
+            timeout=ClientTimeout(total=25),
+            allow_redirects=False,
+        ) as response:
+            if response.status in (401, 403):
+                raise AccessDenied(f"{_ACCESS_HOST} refused the key (HTTP {response.status})")
+            if response.status != 200:
+                raise PricesUnreadable(f"{_ACCESS_HOST} answered HTTP {response.status}")
+            payload = await response.json(content_type=None)
+    except ValueError:
+        raise PricesUnreadable(f"{_ACCESS_HOST} did not answer with JSON") from None
+    except (ClientError, TimeoutError) as err:
+        # aiohttp puts the whole address into some of its messages.
+        raise PricesUnreadable(f"{_ACCESS_HOST} could not be reached ({type(err).__name__})") from None
+    if component == "grid" and isinstance(payload, dict) and isinstance(payload.get("prices"), list):
+        # Only the price that was asked for: `grid`, should it be there
+        # alone, lacks the national levies.
+        payload = {"prices": [{k: v for k, v in p.items() if k != "grid"} for p in payload["prices"] if isinstance(p, dict)]}
     return parse_slots(payload, component)

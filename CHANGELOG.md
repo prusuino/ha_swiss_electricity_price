@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.19.0 — 2026-12-23
+
+More dynamic tariffs for 2027.
+
+- **New: dynamic tariffs whose prices the operator hands out to its customers only** – AEW (*Classic Dynamic*, *Power Dynamic*), EW Höfe (*Stromnetz 400B Vario*) and Energie Thun (*Netznutzung Haushalt dynamisch*). When you choose such a product, setup asks for the key (API token) your operator gave you and for the number of your metering point. Until now these products were refused because their prices "could not be read". If the key is refused later, Home Assistant asks for a new one. Key and number go to the operators' common platform only and are left out of the diagnostics.
+  **Not yet tried by a customer:** this follows the platform's public description and has not been checked with a real key. If you have one of these tariffs, please report in the issues how it went.
+- **BKW "Sonne scheint":** the integration now asks BKW for the grid price; without that, the answer holds the feed-in tariff only. BKW does not publish these prices yet, so the product is still refused at setup until it does. As the discount differs between five regions, no price is shown rather than another region's.
+- **Energie Thun:** its dynamic grid tariff, filed among the energy products by mistake, is offered as the grid product it is.
+- Nothing changes for existing entries.
+
 ## 1.18.0 — 2026-12-22
 
 Made ready for the change of the year, when most operators' tariffs change at the same midnight.

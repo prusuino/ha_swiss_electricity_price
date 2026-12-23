@@ -37,8 +37,8 @@ rules:
   log-when-unavailable: done
   parallel-updates: done
   reauthentication-flow:
-    status: exempt
-    comment: The operators' tariff files and the ElCom directory need no credentials.
+    status: done
+    comment: Only for entries on a dynamic tariff whose prices need the customer's key; the tariff files and the ElCom directory need no credentials.
   test-coverage:
     status: done
     comment: Above 95 % of statements and branches; the test workflow fails below that.

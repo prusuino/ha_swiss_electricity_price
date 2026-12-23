@@ -4,16 +4,20 @@ parsed from the operator's file, so an issue report can carry the facts
 instead of a description of them. The file contents themselves are not
 stored by the coordinator; the resolved URL is, and the file is public.
 
-The entry title and unique id are redacted. The municipality stays in the
+The entry title and unique id are redacted, and so are the key and the
+metering point number of an entry that has them. The municipality stays in the
 entry data: the levy and the product selection cannot be checked without it."""
 from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import CONF_MUNICIPALITY, DOMAIN, USER_AGENT
+from .const import CONF_ACCESS_KEY, CONF_METERING_CODE, CONF_MUNICIPALITY, DOMAIN, USER_AGENT
+
+_TO_REDACT = {CONF_ACCESS_KEY, CONF_METERING_CODE}
 
 
 def _dynamic_summary(d: dict[str, Any]) -> dict[str, Any]:
@@ -25,6 +29,7 @@ def _dynamic_summary(d: dict[str, Any]) -> dict[str, Any]:
         "dynamic": True,
         "dynamic_url": d.get("dynamic_url"),
         "dynamic_component": d.get("dynamic_component"),
+        "dynamic_access": bool(d.get("dynamic_access")),
         "dynamic_shared": bool(d.get("dynamic_shared")),
         "dynamic_read": bool(d.get("dynamic_active")),
         "dynamic_slots": len(slots),
@@ -64,7 +69,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
             "title": "**REDACTED**",
             "version": entry.version,
             "unique_id": "**REDACTED**" if entry.unique_id else None,
-            "data": dict(entry.data),
+            "data": async_redact_data(dict(entry.data), _TO_REDACT),
             "options": dict(entry.options),
         },
         "coordinator": {

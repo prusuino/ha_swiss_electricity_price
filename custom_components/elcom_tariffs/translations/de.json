@@ -46,13 +46,38 @@
           "manual_high_weekdays": "Hochtarif gilt an",
           "manual_grid_fee_chf": "Monatliche Grundgebühr (CHF/Monat, optional)"
         }
+      },
+      "access": {
+        "title": "{operator}: Zugang zu den Preisen",
+        "description": "{operator} gibt die Preise dieses dynamischen Tarifs nur an die eigenen Kundinnen und Kunden heraus. Den Schlüssel (API-Token) von {operator} und die Messpunktnummer eintragen; die Nummer steht auf der Stromrechnung. Beides bleibt in diesem Home Assistant und geht nur an portal.dynamische-stromtarife.ch, die Plattform, auf der der Betreiber seine Preise veröffentlicht.",
+        "data": {
+          "access_key": "Schlüssel (API-Token)",
+          "metering_code": "Messpunktnummer"
+        },
+        "data_description": {
+          "access_key": "Aus dem Kundenportal oder vom Kundendienst des Betreibers. Ist schon ein Schlüssel gespeichert, das Feld leer lassen, um ihn zu behalten.",
+          "metering_code": "33 Zeichen, beginnt mit CH. Leerzeichen und Punkte spielen keine Rolle."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Zugang zu den Preisen abgelehnt",
+        "description": "{operator} nimmt den gespeicherten Schlüssel für diesen Messpunkt nicht mehr an, oder es ist keiner gespeichert. Schlüssel (API-Token) und Messpunktnummer nochmals eintragen. Soll der gespeicherte Schlüssel bleiben, das Feld leer lassen. Bis dahin gelten die bereits gelesenen Preise.",
+        "data": {
+          "access_key": "Schlüssel (API-Token)",
+          "metering_code": "Messpunktnummer"
+        },
+        "data_description": {
+          "access_key": "Aus dem Kundenportal oder vom Kundendienst des Betreibers. Ist schon ein Schlüssel gespeichert, das Feld leer lassen, um ihn zu behalten.",
+          "metering_code": "33 Zeichen, beginnt mit CH. Leerzeichen und Punkte spielen keine Rolle."
+        }
       }
     },
     "abort": {
       "already_configured": "Dieser Netzbetreiber ist mit derselben Gemeinde und denselben Tarifprodukten bereits eingerichtet (oder hat bereits einen manuellen Eintrag).",
       "cannot_connect": "Das ElCom-Betreiberverzeichnis konnte nicht abgerufen werden.",
       "no_data": "Das ElCom-Betreiberverzeichnis enthält für das laufende Jahr keine Betreiber.",
-      "reconfigure_successful": "Der Eintrag wurde aktualisiert und die Integration neu geladen."
+      "reconfigure_successful": "Der Eintrag wurde aktualisiert und die Integration neu geladen.",
+      "reauth_successful": "Der Zugang wurde aktualisiert und die Integration neu geladen."
     },
     "error": {
       "no_matches": "Kein Betreiber entspricht dieser Suche. Ändere den Suchtext oben und sende erneut ab.",
@@ -60,7 +85,11 @@
       "invalid_time": "Bitte Uhrzeiten im Format HH:MM eingeben (z.B. 06:00).",
       "choose_levy": "Hake mindestens eine Gemeindeabgabe an.",
       "dynamic_prices_unavailable": "{operator} führt «{product}» als dynamischen Tarif, die Preise dazu liessen sich aber gerade nicht lesen. Später nochmals versuchen oder ein anderes Produkt wählen.",
-      "dynamic_prices_shared": "{operator} veröffentlicht «{product}» unter derselben Adresse wie einen anderen dynamischen Tarif. Die Preise dort lassen sich nicht auseinanderhalten und könnten die des anderen Tarifs sein. Das Produkt ist erst nutzbar, wenn die Datei des Betreibers eine eigene Adresse nennt. Bitte ein anderes Produkt wählen."
+      "dynamic_prices_shared": "{operator} veröffentlicht «{product}» unter derselben Adresse wie einen anderen dynamischen Tarif. Die Preise dort lassen sich nicht auseinanderhalten und könnten die des anderen Tarifs sein. Das Produkt ist erst nutzbar, wenn die Datei des Betreibers eine eigene Adresse nennt. Bitte ein anderes Produkt wählen.",
+      "invalid_metering_code": "Das ist keine Messpunktnummer. Sie hat 33 Zeichen und beginnt mit CH.",
+      "invalid_auth": "Der Schlüssel wurde abgelehnt. Bitte prüfen, ob er stimmt und zu diesem Messpunkt gehört.",
+      "access_cannot_connect": "Die Plattform mit den Preisen war nicht erreichbar oder gab keine brauchbare Antwort. Später nochmals versuchen.",
+      "access_no_prices": "Der Schlüssel funktioniert, für diesen Messpunkt gibt es heute aber keine Preise. Läuft der Vertrag für den dynamischen Tarif schon?"
     }
   },
   "options": {
@@ -80,11 +109,27 @@
           "municipal_levy_vat_exempt_rp": "Anteil der Gemeindeabgabe ohne MWST (Rp/kWh)"
         },
         "description": "Nationale Abgaben, MWST-Satz und der Betrag ohne MWST gelten für die kombinierten Preis-Sensoren. Bei einem Eintrag auf Basis der Tarifdatei von {operator} können Gemeinde sowie Energie- und Netz-Tarifprodukt hier aus der heutigen Datei neu gewählt werden: Betreiber benennen Produkte um oder bauen ihre Datei von einem Jahr zum nächsten um, und die kombinierten Preis-Sensoren bleiben so lange nicht verfügbar, bis die aktuellen Namen gewählt sind. Führt die Datei kantonale Abgaben, hake die auf deiner Rechnung an und davon jene ohne MWST. Führt die Datei für deine Gemeinde mehrere Gemeindeabgaben, hake die auf deiner Rechnung an – sie werden addiert; ohne Auswahl gilt der Datensatz, der zum Netz-Tarifprodukt gehört, sofern die Datei das erkennen lässt. Jede dieser Änderungen lädt den Eintrag neu; Entitäts-IDs und Verlauf bleiben erhalten. Steht Ihre Gemeinde nicht in der Liste, wählen Sie den letzten Eintrag: Betreiber führen oft nur die Gemeinden auf, die eine Abgabe erheben; dann wird keine Gemeindeabgabe dazugerechnet."
+      },
+      "access": {
+        "title": "{operator}: Zugang zu den Preisen",
+        "description": "{operator} gibt die Preise dieses dynamischen Tarifs nur an die eigenen Kundinnen und Kunden heraus. Den Schlüssel (API-Token) von {operator} und die Messpunktnummer eintragen; die Nummer steht auf der Stromrechnung. Beides bleibt in diesem Home Assistant und geht nur an portal.dynamische-stromtarife.ch, die Plattform, auf der der Betreiber seine Preise veröffentlicht.",
+        "data": {
+          "access_key": "Schlüssel (API-Token)",
+          "metering_code": "Messpunktnummer"
+        },
+        "data_description": {
+          "access_key": "Aus dem Kundenportal oder vom Kundendienst des Betreibers. Ist schon ein Schlüssel gespeichert, das Feld leer lassen, um ihn zu behalten.",
+          "metering_code": "33 Zeichen, beginnt mit CH. Leerzeichen und Punkte spielen keine Rolle."
+        }
       }
     },
     "error": {
       "already_configured": "Ein anderer Eintrag verwendet diese Gemeinde und diese Tarifprodukte bereits.",
-      "dynamic_prices_shared": "{operator} veröffentlicht «{product}» unter derselben Adresse wie einen anderen dynamischen Tarif. Die Preise dort lassen sich nicht auseinanderhalten und könnten die des anderen Tarifs sein. Das Produkt ist erst nutzbar, wenn die Datei des Betreibers eine eigene Adresse nennt. Bitte ein anderes Produkt wählen."
+      "dynamic_prices_shared": "{operator} veröffentlicht «{product}» unter derselben Adresse wie einen anderen dynamischen Tarif. Die Preise dort lassen sich nicht auseinanderhalten und könnten die des anderen Tarifs sein. Das Produkt ist erst nutzbar, wenn die Datei des Betreibers eine eigene Adresse nennt. Bitte ein anderes Produkt wählen.",
+      "invalid_metering_code": "Das ist keine Messpunktnummer. Sie hat 33 Zeichen und beginnt mit CH.",
+      "invalid_auth": "Der Schlüssel wurde abgelehnt. Bitte prüfen, ob er stimmt und zu diesem Messpunkt gehört.",
+      "access_cannot_connect": "Die Plattform mit den Preisen war nicht erreichbar oder gab keine brauchbare Antwort. Später nochmals versuchen.",
+      "access_no_prices": "Der Schlüssel funktioniert, für diesen Messpunkt gibt es heute aber keine Preise. Läuft der Vertrag für den dynamischen Tarif schon?"
     }
   },
   "entity": {
