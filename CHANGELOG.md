@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.19.1 — 2026-12-27
 
 - **Fixed: the search for the grid operator could not be emptied to see the whole list again.** Home Assistant leaves an emptied field out of the answer, and the dialog put the old text back.
 
