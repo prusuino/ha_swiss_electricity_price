@@ -93,7 +93,7 @@ async def test_the_search_narrows_the_list_of_operators(hass: HomeAssistant, ope
     assert result["description_placeholders"] == {"count": "1"}
     assert _labels(result, CONF_OPERATOR_ID) == ["Anderes Werk (auto-detect, may not work)"]
 
-    result = await _step(hass, result, {"operator_search": ""})
+    result = await _step(hass, result, {})  # an emptied field is left out of the answer
     assert result["description_placeholders"] == {"count": "2"}
     # every operator's link is checked once per flow, not again for each search
     assert operator_host.verified == [["Musterwerk AG", "Anderes Werk"]]

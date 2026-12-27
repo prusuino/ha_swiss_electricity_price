@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: the search for the grid operator could not be emptied to see the whole list again.** Home Assistant leaves an emptied field out of the answer, and the dialog put the old text back.
+
 ## 1.19.0 — 2026-12-23
 
 More dynamic tariffs for 2027.

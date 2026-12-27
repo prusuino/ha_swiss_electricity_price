@@ -500,7 +500,9 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         else:
             self._matches = self._operators[:_MAX_RESULTS]
 
-        fields: dict[Any, Any] = {vol.Optional(CONF_OPERATOR_SEARCH, default=query): str}
+        # A suggestion, not a default: Home Assistant leaves an emptied field out
+        # of the answer, and a default would bring the old text back.
+        fields: dict[Any, Any] = {vol.Optional(CONF_OPERATOR_SEARCH, description={"suggested_value": query}): str}
         if self._matches:
             await self._async_verify_matches()
             options = [
