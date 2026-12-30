@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.20.0 — 2026-12-31
 
 - **New action `elcom_tariffs.get_cheapest_window`: the best start for a load that runs without a break.** Give it how long the load runs and, if you like, when it may start at the earliest and has to be finished at the latest. It returns the unbroken stretch with the lowest average price, by the quarter of an hour on a dynamic tariff, together with what the run would cost per kWh if it started right away. `get_price_schedule` with `cheapest_hours` is unchanged; it returns single hours that need not lie next to each other.
 - **CKW Netz Business dynamic (from 2027) can be chosen.** CKW's tariff file gives its household and its business grid tariff the same address, and the business tariff was refused at setup because the address answered with the household prices. The address accepts the name of the tariff, which the integration now adds for both.
+- The logo has the size Home Assistant asks for.
 - Nothing changes for existing entries.
 
 ## 1.19.1 — 2026-12-27
