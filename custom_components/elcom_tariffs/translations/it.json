@@ -278,6 +278,28 @@
           "description": "Restituisce anche le N ore più economiche del periodo, la più economica per prima."
         }
       }
+    },
+    "get_cheapest_window": {
+      "name": "Ottieni la fascia più conveniente",
+      "description": "Restituisce l'avvio migliore per un apparecchio che funziona senza interruzioni: la fascia della durata indicata con il prezzo medio più basso, per impostazione predefinita da adesso alla fine di domani.",
+      "fields": {
+        "config_entry": {
+          "name": "Tariffa",
+          "description": "La voce Swiss Electricity Price (gestore di rete e scelta della tariffa) da valutare."
+        },
+        "duration": {
+          "name": "Durata",
+          "description": "Per quanto tempo funziona l'apparecchio, da un minuto a due giorni."
+        },
+        "start": {
+          "name": "Inizio",
+          "description": "Avvio al più presto; lasciare vuoto per adesso."
+        },
+        "end": {
+          "name": "Fine",
+          "description": "Entro questo momento l'apparecchio deve aver finito; lasciare vuoto per la fine di domani. Al massimo 14 giorni in anticipo."
+        }
+      }
     }
   },
   "exceptions": {

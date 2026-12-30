@@ -278,6 +278,28 @@
           "description": "Also return the N cheapest hours of the period, cheapest first."
         }
       }
+    },
+    "get_cheapest_window": {
+      "name": "Get cheapest window",
+      "description": "Returns the best start for a load that runs without a break: the stretch of the given length with the lowest average price, from now to the end of tomorrow by default.",
+      "fields": {
+        "config_entry": {
+          "name": "Tariff",
+          "description": "The Swiss Electricity Price entry (operator and tariff selection) to evaluate."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long the load runs, from one minute to two days."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Earliest start; leave empty for now."
+        },
+        "end": {
+          "name": "End",
+          "description": "The load has to be finished by then; leave empty for the end of tomorrow. At most 14 days ahead."
+        }
+      }
     }
   },
   "exceptions": {

@@ -36,3 +36,26 @@ get_price_schedule:
           min: 1
           max: 48
           mode: box
+
+get_cheapest_window:
+  fields:
+    config_entry:
+      required: true
+      selector:
+        config_entry:
+          integration: elcom_tariffs
+    duration:
+      required: true
+      example: "01:30:00"
+      selector:
+        duration:
+    start:
+      required: false
+      example: "2026-11-06 20:00:00"
+      selector:
+        datetime:
+    end:
+      required: false
+      example: "2026-11-07 07:00:00"
+      selector:
+        datetime:

@@ -4,6 +4,10 @@ entry on the operator's file and one with manual rates, and the errors
 for an entry that cannot answer or a period that makes no sense."""
 from __future__ import annotations
 
+import random
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
 import pytest
 import voluptuous as vol
 from homeassistant.core import HomeAssistant
@@ -11,6 +15,8 @@ from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.elcom_tariffs.const import CONF_ENERGY_PRODUCT, CONF_MANUAL_LOW_RP, DOMAIN
+
+from custom_components.elcom_tariffs.price_schedule import cheapest_window
 
 from .common import automatic_entry, manual_entry, setup_entry
 
@@ -152,3 +158,74 @@ async def test_an_entry_whose_product_left_the_file_has_no_price(hass: HomeAssis
         await _call(hass, "get_price", entry.entry_id)
     assert raised.value.translation_key == "no_price"
     assert raised.value.translation_placeholders == {"title": TITLE}
+
+
+async def test_the_cheapest_window_is_one_unbroken_stretch(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    entry = await setup_entry(hass, automatic_entry())
+    wednesday_morning.move_to("2026-11-18 20:10:30+01:00")
+    # low tariff from 22:00 to 06:00: the first 90 minutes of it
+    assert await _call(hass, "get_cheapest_window", entry.entry_id, duration="01:30:00") == {
+        "entry": TITLE,
+        "duration_minutes": 90,
+        "start": "2026-11-18T22:00:00+01:00",
+        "end": "2026-11-18T23:30:00+01:00",
+        "avg_chf_kwh": 0.18377,
+        "avg_at_once_chf_kwh": 0.25944,
+    }
+    # ten hours do not fit into the low tariff: eight at 0.18377, two at 0.25944
+    night = await _call(hass, "get_cheapest_window", entry.entry_id, duration={"hours": 10})
+    assert night["avg_chf_kwh"] == 0.1989
+    assert (night["start"], night["end"]) == ("2026-11-18T20:11:00+01:00", "2026-11-19T06:11:00+01:00")
+
+
+async def test_a_window_never_starts_in_the_past_and_ends_in_time(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    entry = await setup_entry(hass, automatic_entry())
+    wednesday_morning.move_to("2026-11-18 23:10:30+01:00")
+    plan = await _call(hass, "get_cheapest_window", entry.entry_id, duration="00:20:00", start="2026-11-18 20:00:00")
+    assert plan["start"] == "2026-11-18T23:11:00+01:00"
+    plan = await _call(hass, "get_cheapest_window", entry.entry_id, duration="02:00:00", end="2026-11-19 01:00:00")
+    assert plan["start"] is None and plan["end"] is None and plan["avg_chf_kwh"] is None
+    assert plan["avg_at_once_chf_kwh"] == 0.18377
+    with pytest.raises(ServiceValidationError) as raised:
+        await _call(hass, "get_cheapest_window", entry.entry_id, duration="02:00:00", end="2026-11-18 12:00:00")
+    assert raised.value.translation_key == "end_before_start"
+    for duration in ("00:00:00", "49:00:00"):
+        with pytest.raises(vol.Invalid):
+            await _call(hass, "get_cheapest_window", entry.entry_id, duration=duration)
+
+
+def _by_the_minute(prices, start, end, duration):
+    """The answer the slow way: every start minute, every minute of the run."""
+    minutes = int(duration.total_seconds() / 60)
+    best = None
+    for offset in range(int((end - start).total_seconds() / 60) - minutes + 1):
+        begin = start + timedelta(minutes=offset)
+        run = [prices(begin + timedelta(minutes=m)) for m in range(minutes)]
+        if None not in run and (best is None or round(sum(run) / minutes, 5) < best):
+            best = round(sum(run) / minutes, 5)
+    return best
+
+
+@pytest.mark.parametrize("minutes", [7, 15, 50, 90, 185])
+@pytest.mark.parametrize("seed", range(6))
+def test_the_window_matches_trying_every_minute(minutes: int, seed: int) -> None:
+    draw = random.Random(seed)
+    zone = ZoneInfo("Europe/Zurich")
+    # across the hour that comes twice in autumn
+    start = datetime(2026, 10, 24, 22, 7, tzinfo=zone).astimezone(timezone.utc)
+    table = {}
+
+    def price(when):
+        slot = int(when.timestamp() // 900)
+        if slot not in table:
+            table[slot] = None if draw.random() < 0.04 else round(draw.uniform(-0.05, 0.4), 4)
+        return table[slot]
+
+    end = start + timedelta(hours=9, minutes=20)
+    duration = timedelta(minutes=minutes)
+    found = cheapest_window(lambda when: (price(when), None), start.astimezone(zone), end.astimezone(zone), duration)
+    expected = _by_the_minute(price, start, end, duration)
+    assert (found["value"] if found else None) == expected
+    if found:
+        assert found["end"].astimezone(timezone.utc) - found["start"].astimezone(timezone.utc) == duration
+        assert start <= found["start"] and found["end"] <= end

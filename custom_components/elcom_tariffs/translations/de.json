@@ -278,6 +278,28 @@
           "description": "Zusätzlich die N günstigsten Stunden des Zeitraums zurückgeben, günstigste zuerst."
         }
       }
+    },
+    "get_cheapest_window": {
+      "name": "Günstigstes Zeitfenster abrufen",
+      "description": "Liefert den besten Start für ein Gerät, das ohne Unterbruch läuft: den Abschnitt der angegebenen Länge mit dem tiefsten Durchschnittspreis, standardmässig von jetzt bis Ende morgen.",
+      "fields": {
+        "config_entry": {
+          "name": "Tarif",
+          "description": "Der Swiss-Electricity-Price-Eintrag (Netzbetreiber und Tarifwahl), der ausgewertet wird."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Wie lange das Gerät läuft, von einer Minute bis zwei Tage."
+        },
+        "start": {
+          "name": "Beginn",
+          "description": "Frühester Start; leer lassen für jetzt."
+        },
+        "end": {
+          "name": "Ende",
+          "description": "Bis dann muss das Gerät fertig sein; leer lassen für Ende morgen. Höchstens 14 Tage im Voraus."
+        }
+      }
     }
   },
   "exceptions": {

@@ -48,6 +48,7 @@ async def test_the_actions_are_there_before_any_entry(hass: HomeAssistant, enabl
     assert await async_setup_component(hass, DOMAIN, {})
     assert hass.services.has_service(DOMAIN, "get_price")
     assert hass.services.has_service(DOMAIN, "get_price_schedule")
+    assert hass.services.has_service(DOMAIN, "get_cheapest_window")
 
 
 async def test_setup_loads_the_entry_with_all_platforms(hass: HomeAssistant, wednesday_morning, operator_host) -> None:

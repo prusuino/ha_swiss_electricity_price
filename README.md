@@ -22,7 +22,7 @@ A Home Assistant custom integration that works with **any Swiss electricity grid
 - **One price to automate on**: energy, grid, levies and VAT in one sensor, with the curve for today and tomorrow
 - **Your bill, not an average**: municipal and cantonal levies, with and without VAT, as your operator publishes them
 - **Next year's tariffs ahead of time**: the price of the coming period and the change in percent
-- **For automations and other tools**: two actions, the price curve as attributes, and the moments of the lowest and highest price
+- **For automations and other tools**: three actions (price at a moment, price schedule, cheapest window for a load), the price curve as attributes, and the moments of the lowest and highest price
 
 ![Example dashboard with the current price, high and low tariff, the next price change, the price curve of the last 48 hours and the price components](docs/dashboard.png)
 
@@ -95,7 +95,7 @@ Since 2026 operators may offer grid and energy tariffs whose price changes every
 - **When the operator does not answer.** The prices already read keep applying. Where the present quarter-hour has no price, the combined price shows no value rather than one that lacks a part, and the integration asks again after ten minutes.
 - **Where the operator says what applies instead.** EKZ states in its tariff sheets that its standard tariff applies when the prices of a day are not available by 20:00 the day before. The integration follows that: a quarter-hour without a published price is then priced with EKZ's standard product of the same kind (*EKZ Netz 400ST*, *EKZ Energie Erneuerbar*), in the curve as well, and the attribute `standard_tariff_in_force` of the current-price sensor names the products used (an empty list while the published prices apply). The integration cannot tell whether the prices are missing at EKZ or only did not reach your Home Assistant; in the second case EKZ bills the dynamic price, so take a day with this attribute set as an estimate. For every other operator the price stays without a value, because I know of no such rule there.
 - **When the price is lowest and highest.** An entry on a dynamic product has two more sensors, `price_lowest_start` and `price_highest_start`: the moment today's combined price is lowest or highest, with `end` and `price` as attributes. Their state is a point in time, so it can be the `at:` of a time trigger. Where the price is reached more than once, the first stretch counts.
-- **Two products at one address.** Where a file gives two dynamic products of the same kind one and the same address, the prices read there cannot be told apart, and such a product is refused at setup with a message. At the time of writing this concerns the business grid tariff of CKW (from 2027): its address returns the prices of the household tariff, which stays usable.
+- **Two products at one address.** Where a file gives two dynamic products of the same kind one and the same address, the prices read there cannot be told apart, and such a product is refused at setup with a message. CKW does this with its household and its business grid tariff (from 2027), but its address accepts the name of the tariff, so the integration adds the name and both can be chosen.
 - **BKW "Sonne scheint" (from 2027).** The integration asks for the grid price of this tariff, but at the time of writing BKW's address does not hold any yet, and until it does the product is refused at setup. The discount differs between five regions; should the answer hold different prices for one quarter-hour, none is shown rather than another region's.
 - **Compare with a bill.** Whether an operator's dynamic rates are published with or without VAT and the federal levies follows the same convention as the rest of its file, but check the result against one bill, as for every other product. Refunds for stored energy (`refundStorage`) and per-month prices in the answer are not part of the per-kWh price.
 
@@ -162,12 +162,13 @@ Entries created before 1.9.0 are unchanged: no cantonal levy is added until you 
 
 ## Actions (for scripts, automations and Assist)
 
-Two actions put the tariff schedule at the disposal of scripts, automations and Assist LLMs. Both take the tariff entry as a field and return response data; use `response_variable` to read it.
+Three actions put the tariff schedule at the disposal of scripts, automations and Assist LLMs. All take the tariff entry as a field and return response data; use `response_variable` to read it.
 
 | Action | Fields | Returns |
 |---|---|---|
 | `elcom_tariffs.get_price` | `config_entry` (the tariff entry), `datetime` (optional, default now) | `price_chf_kwh`, `tariff_level` / `tariff_level_key`, `at`, `valid_until` (the next price change), `next_price_chf_kwh`, `next_tariff_level` |
 | `elcom_tariffs.get_price_schedule` | `config_entry`, `start` and `end` (optional, default from the current hour to the end of tomorrow, at most 14 days), `cheapest_hours` (optional) | `slots` (one per clock hour: `start`, `end`, `value`, `tariff_level_key`), `min_chf_kwh`, `max_chf_kwh`, `avg_chf_kwh`, and `cheapest` (the N cheapest hours, cheapest first) when asked for |
+| `elcom_tariffs.get_cheapest_window` | `config_entry`, `duration` (one minute to two days), `start` (optional, earliest start, default now) and `end` (optional, finished by then, default the end of tomorrow) | `start` and `end` of the unbroken stretch with the lowest average price, `avg_chf_kwh`, and `avg_at_once_chf_kwh` (the average if the load started right away) |
 
 Swiss tariffs are time-of-use schedules, so the price at any future moment is known from the tariff file — the actions evaluate the same arithmetic as the combined-price sensors (energy and grid rate in force, municipal levy, national levies, VAT) at the moment you ask for. The shifted load example:
 
@@ -187,6 +188,28 @@ script:
         target:
           entity_id: switch.dishwasher
 ```
+
+**A load that runs without a break** – a dishwasher, a washing machine, a car on the charger – needs the cheapest stretch in one piece, not the cheapest single hours. `get_cheapest_window` finds it, by the quarter of an hour on a dynamic tariff:
+
+```yaml
+script:
+  start_dishwasher_in_cheapest_window:
+    sequence:
+      - action: elcom_tariffs.get_cheapest_window
+        data:
+          config_entry: 01JXXXXXXXXXXXXXXXXXXXXXXX   # pick the entry in the UI editor
+          duration: "01:30:00"
+          end: "{{ (now() + timedelta(hours=12)).isoformat() }}"
+        response_variable: plan
+      - condition: template
+        value_template: "{{ plan.start is not none }}"
+      - delay: "{{ [(plan.start | as_datetime - now()).total_seconds() | int, 0] | max }}"
+      - action: switch.turn_on
+        target:
+          entity_id: switch.dishwasher
+```
+
+`start`, `end` and `avg_chf_kwh` are empty (`null`) when there is no such stretch: the run is longer than the period, or the dynamic prices reach less far. Of several equally cheap stretches the earliest is returned. The action only calculates; it does not switch anything.
 
 The `config_entry` field is picked from a list in the UI editor; in YAML it is the entry id shown in the entry's URL under **Settings → Devices & services**.
 
@@ -226,7 +249,7 @@ trigger:
     at: sensor.elcom_<operator>_<id>_price_lowest_start
 ```
 
-The sensor holds the moment today's combined price is lowest, so the trigger fires once a day at that moment. `price_highest_start` works the same way, for example to switch a load off. For a run that takes several hours, ask the action `elcom_tariffs.get_price_schedule` for the cheapest hours instead (see [Actions](https://github.com/prusuino/ha_swiss_electricity_price#actions-for-scripts-automations-and-assist)).
+The sensor holds the moment today's combined price is lowest, so the trigger fires once a day at that moment. `price_highest_start` works the same way, for example to switch a load off. For a run that takes longer, ask the action `elcom_tariffs.get_cheapest_window` for the best start instead (see [Actions](https://github.com/prusuino/ha_swiss_electricity_price#actions-for-scripts-automations-and-assist)).
 
 **Only below a price you set** (numeric state condition):
 

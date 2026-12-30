@@ -21,6 +21,7 @@ the published prices end.
 """
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -205,6 +206,55 @@ def hourly_slots(
             slots.append({"start": t.astimezone(tz).isoformat(), "end": nxt.astimezone(tz).isoformat(), "value": value})
         t = nxt
     return slots
+
+
+def cheapest_window(price_at: PriceAt, start: datetime, end: datetime, duration: timedelta) -> dict[str, Any] | None:
+    """The unbroken stretch of length `duration` between `start` and `end`
+    with the lowest mean price: `start`, `end` (aware datetimes) and
+    `value`. The earliest of several equally cheap ones. None when no
+    stretch of that length has a price throughout.
+
+    The price holds for a quarter of an hour at least, so the mean over a
+    moving stretch is lowest where the stretch begins or ends on a change
+    of price: only those positions are looked at. Counted in UTC, so that a
+    stretch across a clock change has its true length."""
+    tz = start.tzinfo
+    first, last = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    # The moments the price may change at, with the price from each on.
+    edges = [first]
+    t = first.replace(minute=first.minute - first.minute % 15, second=0, microsecond=0) + QUARTER
+    while t < last:
+        edges.append(t)
+        t += QUARTER
+    prices = [price_at(edge.astimezone(tz))[0] for edge in edges]
+    edges.append(last)
+    # Price times seconds, and the number of stretches without a price, up to each edge.
+    paid, gaps = [0.0], [0]
+    for index, price in enumerate(prices):
+        seconds = (edges[index + 1] - edges[index]).total_seconds()
+        paid.append(paid[-1] + (price or 0.0) * seconds)
+        gaps.append(gaps[-1] + (price is None))
+
+    def mean_from(begin: datetime) -> float | None:
+        finish = begin + duration
+        a, b = bisect_right(edges, begin) - 1, bisect_left(edges, finish)
+        if gaps[b] > gaps[a]:
+            return None
+        cost = paid[b] - paid[a]
+        cost -= (prices[a] or 0.0) * (begin - edges[a]).total_seconds()
+        cost -= (prices[b - 1] or 0.0) * (edges[b] - finish).total_seconds()
+        return round(cost / duration.total_seconds(), 5)
+
+    best: tuple[float, datetime] | None = None
+    for begin in sorted({*edges, *(edge - duration for edge in edges)}):
+        if begin < first or begin + duration > last:
+            continue
+        mean = mean_from(begin)
+        if mean is not None and (best is None or mean < best[0]):
+            best = (mean, begin)
+    if best is None:
+        return None
+    return {"start": best[1].astimezone(tz), "end": (best[1] + duration).astimezone(tz), "value": best[0]}
 
 
 def extreme_of_day(price_at: PriceAt, now: datetime, lowest: bool) -> dict[str, Any] | None:

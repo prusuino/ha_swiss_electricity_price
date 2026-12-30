@@ -278,6 +278,28 @@
           "description": "Renvoie aussi les N heures les moins chères de la période, la moins chère en premier."
         }
       }
+    },
+    "get_cheapest_window": {
+      "name": "Obtenir la plage la moins chère",
+      "description": "Renvoie le meilleur départ pour un appareil qui fonctionne sans interruption : la plage de la durée indiquée au prix moyen le plus bas, par défaut de maintenant à la fin de demain.",
+      "fields": {
+        "config_entry": {
+          "name": "Tarif",
+          "description": "L'entrée Swiss Electricity Price (gestionnaire de réseau et choix du tarif) à évaluer."
+        },
+        "duration": {
+          "name": "Durée",
+          "description": "Durée de fonctionnement de l'appareil, d'une minute à deux jours."
+        },
+        "start": {
+          "name": "Début",
+          "description": "Départ au plus tôt ; laisser vide pour maintenant."
+        },
+        "end": {
+          "name": "Fin",
+          "description": "L'appareil doit avoir terminé à ce moment ; laisser vide pour la fin de demain. Au plus 14 jours à l'avance."
+        }
+      }
     }
   },
   "exceptions": {

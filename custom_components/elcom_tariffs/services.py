@@ -4,9 +4,11 @@ Swiss tariffs are time-of-use schedules, so the price at any future moment
 is known from the parsed windows. These actions hand that knowledge to
 scripts, automations and Assist: `get_price` answers "what does a kWh cost
 at 22:30 tonight?", `get_price_schedule` returns the hourly curve of a
-period (from the current hour to the end of tomorrow by default) plus its cheapest hours, for shifting a load into them.
+period (from the current hour to the end of tomorrow by default) plus its
+cheapest hours, and `get_cheapest_window` finds the best start for a load
+that runs without a break.
 
-Both take the config entry (the operator/tariff selection) as a field, so
+All take the config entry (the operator/tariff selection) as a field, so
 they work for automatic and manual entries alike.
 """
 from __future__ import annotations
@@ -27,16 +29,20 @@ except ImportError:  # pragma: no cover - older Home Assistant
 
 from .const import DOMAIN
 from .localization import tariff_level_text
-from .price_schedule import PriceAt, entry_price_at, hour_mean, hourly_slots, is_dynamic_price, next_change
+from .price_schedule import PriceAt, cheapest_window, entry_price_at, hour_mean, hourly_slots, is_dynamic_price, next_change
 
 SERVICE_GET_PRICE = "get_price"
 SERVICE_GET_PRICE_SCHEDULE = "get_price_schedule"
+SERVICE_GET_CHEAPEST_WINDOW = "get_cheapest_window"
 
 ATTR_CONFIG_ENTRY = "config_entry"
 ATTR_DATETIME = "datetime"
 ATTR_START = "start"
 ATTR_END = "end"
 ATTR_CHEAPEST_HOURS = "cheapest_hours"
+ATTR_DURATION = "duration"
+
+_LONGEST_PERIOD = timedelta(days=14)
 
 GET_PRICE_SCHEMA = vol.Schema(
     {
@@ -51,6 +57,17 @@ GET_PRICE_SCHEDULE_SCHEMA = vol.Schema(
         vol.Optional(ATTR_START): cv.datetime,
         vol.Optional(ATTR_END): cv.datetime,
         vol.Optional(ATTR_CHEAPEST_HOURS): vol.All(vol.Coerce(int), vol.Range(min=1, max=48)),
+    }
+)
+
+GET_CHEAPEST_WINDOW_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_CONFIG_ENTRY): cv.string,
+        vol.Required(ATTR_DURATION): vol.All(
+            cv.positive_time_period, vol.Range(min=timedelta(minutes=1), max=timedelta(days=2))
+        ),
+        vol.Optional(ATTR_START): cv.datetime,
+        vol.Optional(ATTR_END): cv.datetime,
     }
 )
 
@@ -90,6 +107,13 @@ def _price_function(hass: HomeAssistant, entry_id: str) -> tuple[ConfigEntry, Pr
     return entry, price_at, products
 
 
+def _check_period(start: datetime, end: datetime) -> None:
+    if end <= start:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="end_before_start")
+    if end - start > _LONGEST_PERIOD:
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="period_too_long")
+
+
 async def _get_price(call: ServiceCall) -> ServiceResponse:
     hass = call.hass
     entry, price_at, products = _price_function(hass, call.data[ATTR_CONFIG_ENTRY])
@@ -122,10 +146,7 @@ async def _get_price_schedule(call: ServiceCall) -> ServiceResponse:
     # hours would only clutter the cheapest list) to the end of tomorrow.
     start = _local(call.data.get(ATTR_START), now.replace(minute=0, second=0, microsecond=0))
     end = _local(call.data.get(ATTR_END), dt_util.start_of_local_day(now + timedelta(days=2)))
-    if end <= start:
-        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="end_before_start")
-    if end - start > timedelta(days=14):
-        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="period_too_long")
+    _check_period(start, end)
     slots = hourly_slots(price_at, start, end)
     for slot in slots:
         slot["tariff_level_key"] = price_at(datetime.fromisoformat(slot["start"]))[1]
@@ -147,6 +168,31 @@ async def _get_price_schedule(call: ServiceCall) -> ServiceResponse:
     return response
 
 
+async def _get_cheapest_window(call: ServiceCall) -> ServiceResponse:
+    """The unbroken stretch of the given length with the lowest mean price.
+    Without one (tomorrow's dynamic prices are not out yet, or the period
+    is shorter than the run) the fields are null rather than an error: a
+    script can then try again later."""
+    entry, price_at, _products = _price_function(call.hass, call.data[ATTR_CONFIG_ENTRY])
+    now = dt_util.now()
+    # From the next full minute: a start that has passed cannot be planned.
+    soonest = now.replace(second=0, microsecond=0) + (timedelta(minutes=1) if now.second or now.microsecond else timedelta(0))
+    start = max(_local(call.data.get(ATTR_START), soonest), soonest)
+    end = _local(call.data.get(ATTR_END), dt_util.start_of_local_day(now + timedelta(days=2)))
+    _check_period(start, end)
+    duration: timedelta = call.data[ATTR_DURATION]
+    window = cheapest_window(price_at, start, end, duration)
+    at_once = cheapest_window(price_at, start, start + duration, duration)
+    return {
+        "entry": entry.title,
+        "duration_minutes": round(duration.total_seconds() / 60, 2),
+        "start": window["start"].isoformat() if window else None,
+        "end": window["end"].isoformat() if window else None,
+        "avg_chf_kwh": window["value"] if window else None,
+        "avg_at_once_chf_kwh": at_once["value"] if at_once else None,
+    }
+
+
 def async_register_services(hass: HomeAssistant) -> None:
     """Register the actions once per Home Assistant run."""
     if hass.services.has_service(DOMAIN, SERVICE_GET_PRICE):
@@ -159,5 +205,12 @@ def async_register_services(hass: HomeAssistant) -> None:
         SERVICE_GET_PRICE_SCHEDULE,
         _get_price_schedule,
         schema=GET_PRICE_SCHEDULE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_CHEAPEST_WINDOW,
+        _get_cheapest_window,
+        schema=GET_CHEAPEST_WINDOW_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )

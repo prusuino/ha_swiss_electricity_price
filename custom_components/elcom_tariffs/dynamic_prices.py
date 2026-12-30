@@ -48,7 +48,7 @@ import re
 from bisect import bisect_right
 from datetime import datetime, timedelta
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit, urlunsplit
 
 from aiohttp import ClientError, ClientSession, ClientTimeout
 
@@ -70,12 +70,18 @@ _MAX_AHEAD = timedelta(hours=35)
 
 _KWH_UNITS = {"chf_kwh", "chf/kwh"}
 
-# An address several products of a file share, and the one product it has
-# been checked to answer for (see shared_address). CKW lists a household
-# and a business grid tariff at one address; asked without a tariff name
-# it returns the household prices, and the business prices differ.
-_ANSWERS_FOR = {
-    "e-ckw-public-data.de-c1.eu1.cloudhub.io/api/v1/netzinformationen/energie/dynamische-preise": "CKW Netz Home dynamic",
+# The name an operator's address knows a product by, for operators whose file
+# gives several products one address and leaves the name out. CKW lists a
+# household and a business grid tariff at the same address; asked without a
+# name it returns the household prices, asked for a name it does not know it
+# answers with an error. Checked on 31 December 2026: the two names below
+# return different grid prices, the household ones equal to the answer
+# without a name.
+_TARIFF_NAMES = {
+    "e-ckw-public-data.de-c1.eu1.cloudhub.io/api/v1/netzinformationen/energie/dynamische-preise": {
+        "CKW Netz Home dynamic": "home_dynamic",
+        "CKW Netz Business dynamic": "business_dynamic",
+    },
 }
 
 # What an operator's tariff sheet says applies while its dynamic prices are
@@ -131,6 +137,12 @@ _REGULAR = timedelta(hours=1)
 _COMPLETE = timedelta(hours=6)
 
 
+def _bare_address(parts: SplitResult) -> str:
+    """An address without its scheme, query and trailing slash: the form
+    the tables above are keyed by."""
+    return parts.netloc.lower() + parts.path.rstrip("/")
+
+
 def is_dynamic(record: dict[str, Any]) -> bool:
     """True for a record of the tariff file that is priced dynamically."""
     return str(record.get("tariffForm") or "").strip().lower() == "dynamic"
@@ -139,7 +151,9 @@ def is_dynamic(record: dict[str, Any]) -> bool:
 def dynamic_url(record: dict[str, Any]) -> str | None:
     """The address a dynamic product's prices are published at, or None
     when the record names none that can be used. One operator leaves the
-    scheme out; an address that is not http(s) is not followed."""
+    scheme out; an address that is not http(s) is not followed. Where the
+    address needs the product's name and the file leaves it out, it is
+    added (see `_TARIFF_NAMES`)."""
     prices = record.get("prices")
     dynamic = prices.get("dynamic") if isinstance(prices, dict) else None
     url = dynamic.get("url") if isinstance(dynamic, dict) else None
@@ -155,6 +169,10 @@ def dynamic_url(record: dict[str, Any]) -> str | None:
         return None
     if parts.scheme not in ("http", "https") or not parts.netloc:
         return None
+    tariff_name = _TARIFF_NAMES.get(_bare_address(parts), {}).get(str(record.get("tariffName") or ""))
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    if tariff_name and "tariff_name" not in dict(query):
+        return urlunsplit(parts._replace(query=urlencode([*query, ("tariff_name", tariff_name)])))
     return url
 
 
@@ -201,32 +219,34 @@ def correct_tariff_types(records: object) -> None:
 def _address_key(url: str) -> str:
     """An address without its scheme and a trailing slash, for comparing."""
     parts = urlsplit(url)
-    key = parts.netloc.lower() + parts.path.rstrip("/")
-    return key + ("?" + parts.query if parts.query else "")
+    return _bare_address(parts) + ("?" + parts.query if parts.query else "")
 
 
 def shared_address(records: list[dict[str, Any]]) -> set[tuple[str, str]]:
     """The dynamic products of one set of records that cannot be priced
     because the file gives them the address of another product of the same
     type: `(tariffType, tariffName)` each. The address answers for one
-    product only, and nothing in the file says for which. Where that has
-    been checked (`_ANSWERS_FOR`), the product it answers for stays
-    usable; otherwise all that share the address are named. Products read
+    product only, and nothing in the file says for which. Products whose
+    names the address is known to understand are told apart by them (see
+    `_TARIFF_NAMES`); another product there is named even when it is alone,
+    since the answer would hold somebody else's prices. Products read
     per metering point are never among them: the metering point tells
     which prices are meant."""
     groups: dict[tuple[str, str], list[str]] = {}
+    shared: set[tuple[str, str]] = set()
     for record in records:
         url = dynamic_url(record) if is_dynamic(record) else None
         name = record.get("tariffName") or ""
         if url is None or not name or needs_access(url):
             continue
+        if _address_key(url) in _TARIFF_NAMES:
+            shared.add((str(record.get("tariffType")), name))
         names = groups.setdefault((str(record.get("tariffType")), _address_key(url)), [])
         if name not in names:
             names.append(name)
-    shared: set[tuple[str, str]] = set()
-    for (tariff_type, address), names in groups.items():
+    for (tariff_type, _address), names in groups.items():
         if len(names) > 1:
-            shared.update((tariff_type, name) for name in names if name != _ANSWERS_FOR.get(address))
+            shared.update((tariff_type, name) for name in names)
     return shared
 
 
@@ -234,8 +254,7 @@ def standard_rule(url: str | None) -> dict[str, Any] | None:
     """The rule for the address a dynamic product is read at, or None."""
     if not url:
         return None
-    parts = urlsplit(url)
-    return _STANDARD_RULES.get(parts.netloc.lower() + parts.path.rstrip("/"))
+    return _STANDARD_RULES.get(_bare_address(urlsplit(url)))
 
 
 def _after_code(name: str) -> str:
@@ -286,7 +305,7 @@ def request_url(url: str, now: datetime) -> str:
     put into the address (EKZ names the tariff there) is kept."""
     start, end = request_window(now)
     parts = urlsplit(url)
-    extra = _REQUEST_QUERY.get(parts.netloc.lower() + parts.path.rstrip("/"), {})
+    extra = _REQUEST_QUERY.get(_bare_address(parts), {})
     query = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if k not in ("start_timestamp", "end_timestamp")]
     query += [(k, v) for k, v in extra.items() if k not in dict(query)]
     query += [("start_timestamp", start.isoformat(timespec="seconds")), ("end_timestamp", end.isoformat(timespec="seconds"))]
@@ -407,8 +426,7 @@ async def async_fetch_slots(session: ClientSession, url: str, component: str, no
     async with session.get(request_url(url, now), headers=headers, timeout=ClientTimeout(total=25)) as response:
         response.raise_for_status()
         payload = await response.json(content_type=None)
-    parts = urlsplit(url)
-    return parse_slots(payload, component, unambiguous=parts.netloc.lower() + parts.path.rstrip("/") in _REQUEST_QUERY)
+    return parse_slots(payload, component, unambiguous=_bare_address(urlsplit(url)) in _REQUEST_QUERY)
 
 
 async def async_fetch_meter_slots(

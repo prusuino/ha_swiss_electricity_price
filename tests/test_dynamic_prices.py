@@ -314,10 +314,24 @@ def test_a_query_tells_products_at_one_address_apart() -> None:
     assert shared_address(records) == set()
 
 
-def test_the_product_an_address_is_known_to_answer_for_stays_usable() -> None:
-    address = "e-ckw-public-data.de-c1.eu1.cloudhub.io/api/v1/netzinformationen/energie/dynamische-preise"
-    records = [_at_address("CKW Netz Home dynamic", address), _at_address("CKW Netz Business dynamic", address)]
-    assert shared_address(records) == {("grid", "CKW Netz Business dynamic")}
+CKW = "e-ckw-public-data.de-c1.eu1.cloudhub.io/api/v1/netzinformationen/energie/dynamische-preise"
+
+
+def test_ckw_is_asked_for_each_of_its_two_tariffs_by_name() -> None:
+    home, business = _at_address("CKW Netz Home dynamic", CKW), _at_address("CKW Netz Business dynamic", CKW)
+    assert shared_address([home, business]) == set()
+    assert dynamic_url(home) == f"https://{CKW}?tariff_name=home_dynamic"
+    assert dynamic_url(business) == f"https://{CKW}?tariff_name=business_dynamic"
+    asked = request_url(dynamic_url(business), at("2026-12-02 14:20:00"))
+    assert "tariff_name=business_dynamic&start_timestamp=" in asked
+    # a name the operator gives itself one day is kept
+    named = _at_address("CKW Netz Business dynamic", f"https://{CKW}?tariff_name=other")
+    assert dynamic_url(named) == f"https://{CKW}?tariff_name=other"
+
+
+def test_an_unknown_ckw_product_is_refused_rather_than_given_the_household_price() -> None:
+    records = [_at_address("CKW Netz Home dynamic", CKW), _at_address("CKW Netz Farm dynamic", CKW)]
+    assert shared_address(records) == {("grid", "CKW Netz Farm dynamic")}
 
 
 EKZ_GRID = "https://api.tariffs.ekz.ch/v1/tariffs?tariff_name=grid_400D2_inclFees"
