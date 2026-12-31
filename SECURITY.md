@@ -14,6 +14,8 @@ This integration reads data published by official Swiss sources (ElCom / individ
 - During setup only: one `GET` against the registered link of each operator shown in the picker whose registered link points at a `.json` file (at most 60 per search), to label it as a working direct link or not; operators whose registered link is a plain web page are labeled auto-detect without any request.
 - Only for an entry set to a dynamic tariff with prices for customers only: `GET https://portal.dynamische-stromtarife.ch/api/v2/metering_code` with the customer's key in the `Authorization` header, the metering point number and the period, as often as for the other dynamic tariffs (once an hour while the key is refused). This address is fixed in the code: the key is never sent to an address taken from a tariff file, and a redirect is not followed.
 
+The bundled price card is served by your own Home Assistant under `/elcom_tariffs_files/`, without a login, as Home Assistant serves its other frontend files. Only that one file is reachable there. The card asks no server, and it sets every value it shows as text, never as HTML.
+
 If you still believe you have found a security issue (e.g. in how data is parsed or how entities are exposed), please report it privately via [GitHub Security Advisories](../../security/advisories/new) rather than opening a public issue.
 
 For anything that is not security-sensitive (bugs, feature requests), please use the regular [Issues](../../issues) tab instead.

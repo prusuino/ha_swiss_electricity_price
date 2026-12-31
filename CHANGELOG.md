@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New: a price card of its own.** It draws the price curve of today and tomorrow, with the price of the moment, the next change, the lowest, average and highest price of today, and the cheapest stretch in one piece for a run whose length you set on the card. For every tariff, without another card from the Marketplace, in English, German, French and Italian. How to add it: [The price card](https://github.com/prusuino/ha_swiss_electricity_price#the-price-card).
+
 ## 1.20.0 — 2026-12-31
 
 - **New action `elcom_tariffs.get_cheapest_window`: the best start for a load that runs without a break.** Give it how long the load runs and, if you like, when it may start at the earliest and has to be finished at the latest. It returns the unbroken stretch with the lowest average price, by the quarter of an hour on a dynamic tariff, together with what the run would cost per kWh if it started right away. `get_price_schedule` with `cheapest_hours` is unchanged; it returns single hours that need not lie next to each other.

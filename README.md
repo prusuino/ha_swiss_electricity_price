@@ -22,6 +22,7 @@ A Home Assistant custom integration that works with **any Swiss electricity grid
 - **One price to automate on**: energy, grid, levies and VAT in one sensor, with the curve for today and tomorrow
 - **Your bill, not an average**: municipal and cantonal levies, with and without VAT, as your operator publishes them
 - **Next year's tariffs ahead of time**: the price of the coming period and the change in percent
+- **A price card of its own**: the curve of today and tomorrow and the cheapest stretch for a run, without another card
 - **For automations and other tools**: three actions (price at a moment, price schedule, cheapest window for a load), the price curve as attributes, and the moments of the lowest and highest price
 
 ![Example dashboard with the current price, high and low tariff, the next price change, the price curve of the last 48 hours and the price components](docs/dashboard.png)
@@ -285,11 +286,42 @@ The list has the shape many tools expect for a price forecast, so it can usually
 
 Where a tool wants hours on a dynamic tariff, the action `elcom_tariffs.get_price_schedule` returns one slot per clock hour, each the mean of its four quarters.
 
+## The price card
+
+The integration brings its own card. It shows the price of the moment and the next change, the price curve of today and tomorrow, the lowest, average and highest price of today, and the **cheapest stretch in one piece** for a dishwasher, a washing machine or a car: set how long the run takes with − and +, and the card names the best start and what the run would cost if it started right away. It works for tariffs with high and low rates and for dynamic ones, on a phone as well as on a desktop, in light and dark design.
+
+- Hover or tap the curve to read a single price; with the keyboard, use the arrow keys.
+- The button at the top right shows the prices as a table.
+- The card only shows. It switches nothing; for that, use the [action](https://github.com/prusuino/ha_swiss_electricity_price#actions-for-scripts-automations-and-assist) `elcom_tariffs.get_cheapest_window`.
+
+**Add the card once as a resource** under **Settings → Dashboards → ⋮ (top right) → Resources → + Add resource** (the menu entry appears when *Advanced mode* is on in your user profile):
+
+| Field | Value |
+|---|---|
+| URL | `/elcom_tariffs_files/swiss-electricity-price-card.js` |
+| Resource type | JavaScript module |
+
+Reload the page, then pick **Swiss Electricity Price Card** in the card picker, or enter it in YAML:
+
+```yaml
+type: custom:swiss-electricity-price-card
+entity: sensor.elcom_<operator>_<id>_price_current
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `entity` | required | The sensor for the current electricity price |
+| `name` | name of the entry | Title of the card |
+| `run_hours` | `2` | Length of the run to start with, from 0.25 to 24 hours; `0` hides the cheapest stretch |
+| `height` | `170` | Height of the curve in pixels |
+
+Updates of the integration bring the new card along; the resource stays as it is. On a tariff with high and low rates the curve is by the hour: where a rate changes in the middle of an hour, the card shows the mean of that hour, while the action counts to the minute.
+
 ## Dashboard examples
 
 Swiss tariffs are time-of-use schedules, so the price for every hour of today and tomorrow is known in advance and published by the combined price sensor as `raw_today` / `raw_tomorrow`. Replace `<operator>_<id>` with your entry's prefix (see above).
 
-The screenshot at the top of this page is built from built-in cards only (tile, markdown, history graph); the examples below add the hourly curve for today and tomorrow.
+The screenshot at the top of this page is built from built-in cards only (tile, markdown, history graph); the examples below add the curve and a countdown. For the curve there is also [the price card](https://github.com/prusuino/ha_swiss_electricity_price#the-price-card) of this integration.
 
 **Price curve, today and tomorrow** ([ApexCharts card](https://github.com/RomRider/apexcharts-card) from the Marketplace):
 
@@ -382,7 +414,8 @@ A manual entry is also re-checked once a day in the background: if the operator'
 ## Removal
 
 1. **Settings → Devices & services → Swiss Electricity Price (ElCom)**, open the entry's menu (⋮) and choose **Delete**; repeat for every operator or tariff you added. The entities, their history and the device go with the entry, as do the national-levy and VAT numbers stored in its options and any repair notice it raised.
-2. Remove the integration itself in the **Marketplace** (or HACS), then restart Home Assistant. With a manual installation, delete `custom_components/elcom_tariffs` instead.
+2. If you added the price card, delete its resource under **Settings → Dashboards → ⋮ → Resources** and its cards on your dashboards.
+3. Remove the integration itself in the **Marketplace** (or HACS), then restart Home Assistant. With a manual installation, delete `custom_components/elcom_tariffs` instead.
 
 ## Troubleshooting
 
@@ -392,6 +425,7 @@ A manual entry is also re-checked once a day in the background: if the operator'
 - **The price is a little off and my bill shows a levy without VAT.** See [Cantonal levies and amounts exempt from VAT](https://github.com/prusuino/ha_swiss_electricity_price#cantonal-levies-and-amounts-exempt-from-vat).
 - **The setup cannot read my operator's file.** The link the operator registered with ElCom is missing or broken. Paste the address of the JSON file from the operator's website into **Manual tariff file URL**, or enter the rates by hand (see [If no link works at all](https://github.com/prusuino/ha_swiss_electricity_price#if-no-link-works-at-all)).
 - **No high or low price, no calendar, no high-tariff sensor.** Your energy product has one rate around the clock, or it is a dynamic one; both have no high and low tariff.
+- **The price card is "not found".** The resource is missing, see [The price card](https://github.com/prusuino/ha_swiss_electricity_price#the-price-card). Reload the page after adding it.
 - **`raw_tomorrow` is empty.** On a dynamic tariff tomorrow's prices are published in the afternoon or evening; until then there is nothing to show.
 - **The price of the next tariff period is "unavailable".** The operator's file holds no tariffs for the coming period yet (they have to be published by 31 August), or the product is a dynamic one.
 - **A sensor I expect is missing.** The sensors of the products, municipalities and levies you did not choose are created disabled. Open the device under **Settings → Devices & services** and enable them in their entity settings.

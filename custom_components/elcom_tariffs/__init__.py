@@ -1,6 +1,8 @@
 """Swiss Electricity Price (ElCom) integration."""
 from __future__ import annotations
 
+import logging
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv, issue_registry as ir
@@ -16,9 +18,12 @@ from .coordinator import (
     selection_issue_id,
     shared_issue_id,
 )
+from .frontend import async_serve_card
 
 type ElcomConfigEntry = ConfigEntry[ElcomTariffCoordinator | ElcomManualTariffCoordinator]
 from .services import async_register_services
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ["sensor", "binary_sensor", "calendar", "number"]
 
@@ -26,8 +31,12 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Register the actions; they take the config entry as a field."""
+    """Register the actions, which take the config entry as a field, and serve the card."""
     async_register_services(hass)
+    try:
+        await async_serve_card(hass)
+    except Exception:  # noqa: BLE001 - serving the card must never block the prices
+        _LOGGER.exception("Serving the bundled card failed")
     return True
 
 
