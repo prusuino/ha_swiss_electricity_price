@@ -341,6 +341,22 @@ async def test_tomorrow_stays_open_while_the_new_address_has_no_prices(answer):
     assert next_read_delay(slots, at("2026-12-31 16:00:00")) == timedelta(hours=1)
 
 
+async def test_the_grid_price_of_primeo_has_the_levies_of_the_sum():
+    primeo = "https://tarife.primeo-energie.ch/api/v1/tariffs"
+    answer = published("2027-01-01", grid=lambda _: 0.1119, grid_usage=lambda _: 0.11, electricity=lambda _: 0.144, integrated=lambda _: 0.2825)
+    now = at("2027-01-01 10:00:00")
+    assert {s["rp_kwh"] for s in await async_fetch_slots(_Session(_Response(answer)), primeo, "grid", now)} == {13.85}
+    assert {s["rp_kwh"] for s in await async_fetch_slots(_Session(_Response(answer)), primeo, "electricity", now)} == {14.4}
+    # elsewhere the operator's `grid` counts as it is
+    assert {s["rp_kwh"] for s in await async_fetch_slots(_Session(_Response(answer)), API, "grid", now)} == {11.19}
+    # without the sum there is no price rather than one without the levies
+    del answer["prices"][0]["integrated"], answer["prices"][1]["electricity"]
+    assert len(await async_fetch_slots(_Session(_Response(answer)), primeo, "grid", now)) == 94
+    # a `dso` given later on is taken as it is
+    answer["prices"][0]["dso"] = [{"unit": "CHF_kWh", "value": 0.1}]
+    assert (await async_fetch_slots(_Session(_Response(answer)), primeo, "grid", now))[0]["rp_kwh"] == 10.0
+
+
 def _at_address(name: str, url: str, tariff_type: str = "grid") -> dict:
     return {**DYNAMIC_GRID, "tariffType": tariff_type, "tariffName": name, "prices": {"dynamic": {"url": url}}}
 

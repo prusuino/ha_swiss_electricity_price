@@ -31,8 +31,9 @@ The integration reads the component that belongs to the product's own type
 (`grid` for a grid product, `electricity` for an energy product) and puts
 it where a product with price windows has its rate, so the combined price,
 the levies and VAT are worked out exactly as for every other product. The
-operator's own `integrated` figure is not used: it is the sum of energy
-and grid and carries neither VAT nor the municipal and cantonal levies.
+operator's own `integrated` figure is the sum of energy and grid and
+carries neither VAT nor the municipal and cantonal levies; it is used only
+where nothing else holds the national levies (see `_GRID_FROM_SUM`).
 
 Some operators do not publish the prices openly: AEW, EW Höfe and Energie
 Thun (tariffs 2027) have them on the Innostrom platform, which answers only
@@ -121,6 +122,14 @@ _MOVED = {
         datetime(2027, 1, 1, tzinfo=timezone(timedelta(hours=1))),
     ),
 }
+
+# Addresses whose `grid` leaves the national levies out although the answer
+# has no `dso`: the grid price with the levies is `integrated` less
+# `electricity` there. Primeo, checked on 31 December 2026: `integrated` is
+# 2.66 Rp/kWh above the sum of the two in all 96 quarter-hours, the levies of
+# 2027 without the system services, which `grid` holds (0.19 above
+# `grid_usage`). At CKW, the other operator giving all three, the sum is even.
+_GRID_FROM_SUM = {"tarife.primeo-energie.ch/api/v1/tariffs"}
 
 # The Innostrom platform (https://portal.dynamische-stromtarife.ch/docs/apiv2):
 # prices per metering point, with the customer's key. The operators name
@@ -365,13 +374,21 @@ def _kwh_price(component: object, unambiguous: bool = False) -> float | None:
     return found.pop() if len(found) == 1 else None
 
 
-def parse_slots(payload: object, component: str, unambiguous: bool = False) -> list[dict[str, Any]]:
+def _grid_from_sum(item: dict[str, Any]) -> float | None:
+    """The grid price with the levies where only the sum has them (see
+    `_GRID_FROM_SUM`); none if one of the two figures is missing."""
+    total, energy = _kwh_price(item.get("integrated")), _kwh_price(item.get("electricity"))
+    return None if total is None or energy is None else total - energy
+
+
+def parse_slots(payload: object, component: str, unambiguous: bool = False, from_sum: bool = False) -> list[dict[str, Any]]:
     """The answer's periods that carry a price for `component`, in order:
     `start`, `end` (aware datetimes) and `rp_kwh`. A period that cannot be
     read is left out rather than failing the whole answer. A price may be
     negative (one operator's dynamic grid price is, in hours of surplus).
     Of a period given twice the later one counts; with `unambiguous` it is
-    left out if the prices differ."""
+    left out if the prices differ. With `from_sum` a grid price without a
+    `dso` beside it is worked out from the operator's sum."""
     prices = payload.get("prices") if isinstance(payload, dict) else None
     if not isinstance(prices, list):
         return []
@@ -381,7 +398,10 @@ def parse_slots(payload: object, component: str, unambiguous: bool = False) -> l
         if not isinstance(item, dict):
             continue
         start, end = _timestamp(item.get("start_timestamp")), _timestamp(item.get("end_timestamp"))
-        value = next((_kwh_price(item[key], unambiguous) for key in _ANSWER_KEYS.get(component, (component,)) if key in item), None)
+        if from_sum and component == "grid" and "dso" not in item:
+            value = _grid_from_sum(item)
+        else:
+            value = next((_kwh_price(item[key], unambiguous) for key in _ANSWER_KEYS.get(component, (component,)) if key in item), None)
         if start is None or end is None or end <= start or value is None:
             continue
         slot = {"start": start, "end": end, "rp_kwh": round(value * 100, 4)}
@@ -440,7 +460,8 @@ async def _async_fetch_address(session: ClientSession, url: str, component: str,
     async with session.get(request_url(url, now), headers=headers, timeout=ClientTimeout(total=25)) as response:
         response.raise_for_status()
         payload = await response.json(content_type=None)
-    return parse_slots(payload, component, unambiguous=_bare_address(urlsplit(url)) in _REQUEST_QUERY)
+    address = _bare_address(urlsplit(url))
+    return parse_slots(payload, component, unambiguous=address in _REQUEST_QUERY, from_sum=address in _GRID_FROM_SUM)
 
 
 async def async_fetch_slots(session: ClientSession, url: str, component: str, now: datetime, headers: dict[str, str] | None = None) -> list[dict[str, Any]]:

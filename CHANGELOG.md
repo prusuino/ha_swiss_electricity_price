@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.21.2 — 2026-12-31
 
 - **Fixed: the price of Groupe E's Vario grid tariff would have been 2.66 Rp/kWh too low from 1 January 2027 on**, 2.88 with VAT. For days from 2027 on, version 2 of Groupe E's interface, which its tariff file still names, leaves the national levies out of the grid price. The integration now reads version 3 for these days, where the figure with the levies is given ([#13](https://github.com/prusuino/ha_swiss_electricity_price/issues/13)). Nothing has to be set.
+- **Fixed: the same for the dynamic grid tariff of Primeo**, which starts on 1 January 2027. Its interface gives the national levies only in the sum of energy and grid; the grid price is now taken from there, with the levies in it.
+- Checked for the other operators that publish dynamic prices openly: at EKZ (the addresses named in its file) and CKW the grid price contains the levies, for 2027 as well at CKW. BKW has not published prices for its dynamic grid tariff yet.
 - **Licence.** The source code is now under the GNU General Public License v3.0 (GPL-3.0). Versions up to and including 1.21.1 stay under the MIT License they were published with.
 
 ## 1.21.1 — 2026-12-31
