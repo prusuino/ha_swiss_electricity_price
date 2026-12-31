@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **New: a price card of its own.** It draws the price curve of today and tomorrow, with the price of the moment, the next change, the lowest, average and highest price of today, and the cheapest stretch in one piece for a run whose length you set on the card. For every tariff, without another card from the Marketplace, in English, German, French and Italian. How to add it: [The price card](https://github.com/prusuino/ha_swiss_electricity_price#the-price-card).
+- **New: a price card of its own.** It draws the price curve of today and tomorrow, with the price of the moment, the next change, the lowest, average and highest price of today, and the cheapest stretch in one piece for a run whose length you set on the card. For every tariff, without another card from the Marketplace, in English, German, French and Italian. Its parts, the days shown, the height and the colors can be set in the visual editor. How to add it: [The price card](https://github.com/prusuino/ha_swiss_electricity_price#the-price-card).
 
 ## 1.20.0 — 2026-12-31
 

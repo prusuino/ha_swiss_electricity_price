@@ -316,8 +316,16 @@ entity: sensor.elcom_<operator>_<id>_price_current
 |---|---|---|
 | `entity` | required | The sensor for the current electricity price |
 | `name` | name of the entry | Title of the card |
-| `run_hours` | `2` | Length of the run to start with, from 0.25 to 24 hours; `0` hides the cheapest stretch |
-| `height` | `170` | Height of the curve in pixels |
+| `show_price` | `true` | `false` hides the price of the moment and the next change |
+| `show_tomorrow` | `true` | `false` shows today only; the cheapest stretch is then looked for in today's prices only |
+| `show_stats` | `true` | `false` hides the lowest, average and highest price |
+| `show_window` | `true` | `false` hides the cheapest stretch |
+| `run_hours` | `2` | Length of the run to start with, from 0.25 to 24 hours |
+| `height` | `170` | Height of the curve in pixels, from 100 to 600 |
+| `curve_color` | blue | Color of the curve: a color name of Home Assistant such as `teal`, or a CSS color such as `"#8a4fff"` |
+| `window_color` | green | Color of the cheapest stretch, given the same way |
+
+All of them can be set in the visual editor.
 
 Updates of the integration bring the new card along; the resource stays as it is. On a tariff with high and low rates the curve is by the hour: where a rate changes in the middle of an hour, the card shows the mean of that hour, while the action counts to the minute.
 

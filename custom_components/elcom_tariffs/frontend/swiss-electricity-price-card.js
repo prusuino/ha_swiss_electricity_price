@@ -5,8 +5,10 @@
  *   entity      the "current electricity price" sensor (required)
  *   name        title instead of the operator's name
  *   run_hours   how long the load runs that the cheapest stretch is looked
- *               for (default 2, steps of a quarter of an hour; 0 hides it)
+ *               for (default 2, steps of a quarter of an hour)
  *   height      height of the curve in px (default 170)
+ *   show_price, show_tomorrow, show_stats, show_window   false hides that part
+ *   curve_color, window_color             a Home Assistant or CSS color
  *
  * Draws the attributes raw_today and raw_tomorrow of the sensor. Everything
  * is worked out in the browser; the card asks no server and switches nothing.
@@ -29,7 +31,9 @@
       from: "from", next: "from", table: "Show as a table", chart: "Show as a chart", time: "Time", price: "Price",
       missing: "Sensor not found", no_curve: "This sensor has no price curve. Choose the sensor for the current electricity price.",
       unavailable: "No prices at the moment", curve: "Price curve, arrow keys move through the prices",
-      entity: "Price sensor", name: "Title", run_hours: "Length of the run (0 hides the cheapest stretch)", height: "Height of the curve",
+      entity: "Price sensor", name: "Title", run_hours: "Length of the run", height: "Height of the curve",
+      show_tomorrow: "Prices of tomorrow", show_price: "Current price", show_stats: "Lowest, average, highest",
+      show_window: "Cheapest stretch", curve_color: "Color of the curve", window_color: "Color of the cheapest stretch",
     },
     de: {
       unit: "Rp./kWh", now: "Jetzt", dynamic: "Dynamischer Tarif", today: "Heute", tomorrow: "Morgen", pending: "morgen noch nicht veröffentlicht",
@@ -39,7 +43,9 @@
       from: "ab", next: "ab", table: "Als Tabelle zeigen", chart: "Als Kurve zeigen", time: "Zeit", price: "Preis",
       missing: "Sensor nicht gefunden", no_curve: "Dieser Sensor hat keine Preiskurve. Wähle den Sensor für den aktuellen Strompreis.",
       unavailable: "Im Moment keine Preise", curve: "Preiskurve, die Pfeiltasten gehen durch die Preise",
-      entity: "Preis-Sensor", name: "Titel", run_hours: "Laufzeit (0 blendet das Zeitfenster aus)", height: "Höhe der Kurve",
+      entity: "Preis-Sensor", name: "Titel", run_hours: "Laufzeit", height: "Höhe der Kurve",
+      show_tomorrow: "Preise von morgen", show_price: "Aktueller Preis", show_stats: "Tiefster, Schnitt, höchster",
+      show_window: "Günstigstes Zeitfenster", curve_color: "Farbe der Kurve", window_color: "Farbe des Zeitfensters",
     },
     fr: {
       unit: "ct./kWh", now: "Maintenant", dynamic: "Tarif dynamique", today: "Aujourd'hui", tomorrow: "Demain", pending: "demain pas encore publié",
@@ -49,7 +55,9 @@
       from: "dès", next: "dès", table: "Afficher en tableau", chart: "Afficher en courbe", time: "Heure", price: "Prix",
       missing: "Capteur introuvable", no_curve: "Ce capteur n'a pas de courbe de prix. Choisissez le capteur du prix actuel de l'électricité.",
       unavailable: "Aucun prix pour le moment", curve: "Courbe des prix, les flèches parcourent les prix",
-      entity: "Capteur de prix", name: "Titre", run_hours: "Durée de marche (0 masque la période)", height: "Hauteur de la courbe",
+      entity: "Capteur de prix", name: "Titre", run_hours: "Durée de marche", height: "Hauteur de la courbe",
+      show_tomorrow: "Prix de demain", show_price: "Prix actuel", show_stats: "Minimum, moyenne, maximum",
+      show_window: "Période la moins chère", curve_color: "Couleur de la courbe", window_color: "Couleur de la période",
     },
     it: {
       unit: "ct./kWh", now: "Adesso", dynamic: "Tariffa dinamica", today: "Oggi", tomorrow: "Domani", pending: "domani non ancora pubblicato",
@@ -59,7 +67,9 @@
       from: "dalle", next: "dalle", table: "Mostra come tabella", chart: "Mostra come curva", time: "Ora", price: "Prezzo",
       missing: "Sensore non trovato", no_curve: "Questo sensore non ha una curva dei prezzi. Scegli il sensore del prezzo attuale dell'elettricità.",
       unavailable: "Nessun prezzo al momento", curve: "Curva dei prezzi, le frecce scorrono i prezzi",
-      entity: "Sensore del prezzo", name: "Titolo", run_hours: "Durata del funzionamento (0 nasconde la fascia)", height: "Altezza della curva",
+      entity: "Sensore del prezzo", name: "Titolo", run_hours: "Durata del funzionamento", height: "Altezza della curva",
+      show_tomorrow: "Prezzi di domani", show_price: "Prezzo attuale", show_stats: "Minimo, media, massimo",
+      show_window: "Fascia più economica", curve_color: "Colore della curva", window_color: "Colore della fascia",
     },
   };
   const languageOf = (hass) => {
@@ -123,6 +133,14 @@
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
     return [h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+  };
+
+  /* A color of Home Assistant by its name ("teal", "primary") or any CSS
+   * color; null for what is neither. */
+  const colorOf = (value) => {
+    if (typeof value !== "string" || !value) return null;
+    if (/^[a-z][a-z-]*$/.test(value)) return `var(--${value}-color, ${value})`;
+    return CSS.supports("color", value) ? value : null;
   };
 
   /* ---- drawing ------------------------------------------------------ */
@@ -207,27 +225,37 @@
       const main = document.querySelector("home-assistant");
       const own = priceSensors(main && main.hass);
       const entity = own.length ? { include_entities: own } : { filter: { domain: "sensor", integration: DOMAIN } };
+      const hass = main && main.hass;
+      const part = (name) => ({ name, default: true, selector: { boolean: {} } });
       return {
         schema: [
           { name: "entity", required: true, selector: { entity } },
           { name: "name", selector: { text: {} } },
-          { name: "run_hours", selector: { number: { min: 0, max: RUN.most, step: 0.25, mode: "box", unit_of_measurement: "h" } } },
-          { name: "height", selector: { number: { min: 100, max: 600, step: 10, mode: "box", unit_of_measurement: "px" } } },
+          { name: "", type: "grid", schema: [part("show_price"), part("show_tomorrow"), part("show_stats"), part("show_window")] },
+          { name: "", type: "grid", schema: [
+            { name: "run_hours", default: RUN.usual, selector: { number: { min: RUN.least, max: RUN.most, step: 0.25, mode: "box", unit_of_measurement: "h" } } },
+            { name: "height", default: 170, selector: { number: { min: 100, max: 600, step: 10, mode: "box", unit_of_measurement: "px" } } },
+            { name: "curve_color", selector: { ui_color: {} } },
+            { name: "window_color", selector: { ui_color: {} } },
+          ] },
         ],
-        computeLabel: (field) => text(main && main.hass, field.name),
+        computeLabel: (field) => text(hass, field.name),
       };
     }
 
     setConfig(config) {
       if (!config || typeof config.entity !== "string") throw new Error("Please define the price sensor as entity");
       const run = config.run_hours === undefined || config.run_hours === null ? RUN.usual : Number(config.run_hours);
-      if (!(run === 0 || (run >= RUN.least && run <= RUN.most))) {
-        throw new Error(`run_hours must be 0 or between ${RUN.least} and ${RUN.most}`);
-      }
+      if (!(run >= RUN.least && run <= RUN.most)) throw new Error(`run_hours must be between ${RUN.least} and ${RUN.most}`);
       const height = config.height === undefined || config.height === null ? 170 : Number(config.height);
       if (!(height >= 100 && height <= 600)) throw new Error("height must be between 100 and 600");
       this._config = config;
       this._height = height;
+      for (const [option, variable] of [["curve_color", "--curve"], ["window_color", "--window"]]) {
+        const color = colorOf(config[option]);
+        if (color) this.style.setProperty(variable, color);
+        else this.style.removeProperty(variable);
+      }
       this._run = Math.round(run * 4) / 4;
       if (!this._card) this._build();
       this._update();
@@ -391,7 +419,7 @@
       const state = hass.states[this._config.entity];
       const attributes = (state && state.attributes) || {};
       this._today = readSlots(attributes.raw_today);
-      this._tomorrow = readSlots(attributes.raw_tomorrow);
+      this._tomorrow = this._config.show_tomorrow === false ? [] : readSlots(attributes.raw_tomorrow);
       this._slots = [...this._today, ...this._tomorrow];
       let note = "";
       if (!state) note = `${text(hass, "missing")}: ${this._config.entity || "\u2013"}`;
@@ -440,6 +468,7 @@
       }
       this._level.textContent = parts.join(" \u00b7 ");
       this._level.title = this._level.textContent;
+      this._price.hidden = this._level.hidden = this._config.show_price === false;
       const label = text(hass, this._asTable ? "chart" : "table");
       const icon = shape("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" });
       icon.append(shape("path", { d: ICONS[this._asTable ? "chart" : "table"] }));
@@ -450,8 +479,8 @@
 
     _drawStats() {
       const slots = this._today;
-      this._stats.hidden = !slots.length;
-      if (!slots.length) return;
+      this._stats.hidden = !slots.length || this._config.show_stats === false;
+      if (this._stats.hidden) return;
       const low = slots.reduce((a, b) => (b.value < a.value ? b : a));
       const high = slots.reduce((a, b) => (b.value > a.value ? b : a));
       const mean = meanOf(slots, slots[0].start, slots[slots.length - 1].end);
@@ -473,8 +502,8 @@
     _drawRun() {
       const hass = this._hass;
       this._window = null;
-      this._runBox.hidden = !this._run;
-      if (!this._run) return;
+      this._runBox.hidden = this._config.show_window === false;
+      if (this._runBox.hidden) return;
       const from = Math.ceil(this._moment / MINUTE) * MINUTE;
       const length = Math.round(this._run * HOUR);
       const ahead = this._slots.filter((s) => s.end > from);
@@ -582,7 +611,7 @@
         const middle = (x(list[0].start) + x(list[list.length - 1].end)) / 2;
         nodes.push(shape("text", { x: middle, y: box.bottom + 29, "text-anchor": "middle" }, `${text(hass, key)}${extra}`));
       };
-      dayName(this._today, "today", this._tomorrow.length ? "" : ` \u00b7 ${text(hass, "pending")}`);
+      dayName(this._today, "today", this._tomorrow.length || this._config.show_tomorrow === false ? "" : ` \u00b7 ${text(hass, "pending")}`);
       dayName(this._tomorrow, "tomorrow", "");
 
       // the curve as steps: a price holds until the next one
