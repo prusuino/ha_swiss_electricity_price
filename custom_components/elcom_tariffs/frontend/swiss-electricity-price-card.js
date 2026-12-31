@@ -22,7 +22,7 @@
 
   const TEXTS = {
     en: {
-      unit: "Rp./kWh", now: "Now", today: "Today", tomorrow: "Tomorrow", pending: "tomorrow not published yet",
+      unit: "Rp./kWh", now: "Now", dynamic: "Dynamic tariff", today: "Today", tomorrow: "Tomorrow", pending: "tomorrow not published yet",
       lowest: "Lowest today", average: "Average today", highest: "Highest today",
       cheapest: "Cheapest stretch for", shorter: "Shorter run", longer: "Longer run", at_once: "Starting now",
       flat: "The price stays the same for the whole time shown.", none: "No stretch of this length in the published prices.",
@@ -32,7 +32,7 @@
       entity: "Price sensor", name: "Title", run_hours: "Length of the run (0 hides the cheapest stretch)", height: "Height of the curve",
     },
     de: {
-      unit: "Rp./kWh", now: "Jetzt", today: "Heute", tomorrow: "Morgen", pending: "morgen noch nicht veröffentlicht",
+      unit: "Rp./kWh", now: "Jetzt", dynamic: "Dynamischer Tarif", today: "Heute", tomorrow: "Morgen", pending: "morgen noch nicht veröffentlicht",
       lowest: "Tiefster heute", average: "Schnitt heute", highest: "Höchster heute",
       cheapest: "Günstigstes Zeitfenster für", shorter: "Kürzere Laufzeit", longer: "Längere Laufzeit", at_once: "Bei Start jetzt",
       flat: "Der Preis bleibt in der ganzen Zeit gleich.", none: "Kein Zeitfenster dieser Länge in den veröffentlichten Preisen.",
@@ -42,7 +42,7 @@
       entity: "Preis-Sensor", name: "Titel", run_hours: "Laufzeit (0 blendet das Zeitfenster aus)", height: "Höhe der Kurve",
     },
     fr: {
-      unit: "ct./kWh", now: "Maintenant", today: "Aujourd'hui", tomorrow: "Demain", pending: "demain pas encore publié",
+      unit: "ct./kWh", now: "Maintenant", dynamic: "Tarif dynamique", today: "Aujourd'hui", tomorrow: "Demain", pending: "demain pas encore publié",
       lowest: "Minimum du jour", average: "Moyenne du jour", highest: "Maximum du jour",
       cheapest: "Période la moins chère pour", shorter: "Durée plus courte", longer: "Durée plus longue", at_once: "En démarrant maintenant",
       flat: "Le prix reste le même sur toute la durée affichée.", none: "Aucune période de cette durée dans les prix publiés.",
@@ -52,7 +52,7 @@
       entity: "Capteur de prix", name: "Titre", run_hours: "Durée de marche (0 masque la période)", height: "Hauteur de la courbe",
     },
     it: {
-      unit: "ct./kWh", now: "Adesso", today: "Oggi", tomorrow: "Domani", pending: "domani non ancora pubblicato",
+      unit: "ct./kWh", now: "Adesso", dynamic: "Tariffa dinamica", today: "Oggi", tomorrow: "Domani", pending: "domani non ancora pubblicato",
       lowest: "Minimo di oggi", average: "Media di oggi", highest: "Massimo di oggi",
       cheapest: "Fascia più economica per", shorter: "Durata più breve", longer: "Durata più lunga", at_once: "Avviando adesso",
       flat: "Il prezzo resta uguale per tutto il periodo mostrato.", none: "Nessuna fascia di questa durata nei prezzi pubblicati.",
@@ -429,7 +429,10 @@
         element("small", "", text(hass, "unit"))
       );
       const parts = [];
-      if (typeof attributes.tariff_level === "string") parts.push(attributes.tariff_level);
+      // tariff_level is that of the energy product: "flat" with a dynamic grid
+      // tariff. A curve by the quarter-hour is a dynamic price.
+      if (this._slots.some((s) => s.end - s.start < HOUR)) parts.push(text(hass, "dynamic"));
+      else if (typeof attributes.tariff_level === "string") parts.push(attributes.tariff_level);
       const change = Date.parse(attributes.next_change);
       if (typeof attributes.next_price === "number" && change > this._moment) {
         const day = this._dayKey(change) === this._dayKey(this._moment) ? "" : `${this._day(change)} `;

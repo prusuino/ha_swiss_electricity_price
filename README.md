@@ -290,9 +290,13 @@ Where a tool wants hours on a dynamic tariff, the action `elcom_tariffs.get_pric
 
 The integration brings its own card. It shows the price of the moment and the next change, the price curve of today and tomorrow, the lowest, average and highest price of today, and the **cheapest stretch in one piece** for a dishwasher, a washing machine or a car: set how long the run takes with − and +, and the card names the best start and what the run would cost if it started right away. It works for tariffs with high and low rates and for dynamic ones, on a phone as well as on a desktop, in light and dark design.
 
+![The price card for two dynamic tariffs and one with high and low rates: price of the moment, price curve, lowest, average and highest price of today, and the cheapest stretch in green](docs/price-card.png)
+
 - Hover or tap the curve to read a single price; with the keyboard, use the arrow keys.
 - The button at the top right shows the prices as a table.
 - The card only shows. It switches nothing; for that, use the [action](https://github.com/prusuino/ha_swiss_electricity_price#actions-for-scripts-automations-and-assist) `elcom_tariffs.get_cheapest_window`.
+
+![The price card in light design, with a single price read from the curve, the prices as a table, and a run of six hours](docs/price-card-details.png)
 
 **Add the card once as a resource** under **Settings → Dashboards → ⋮ (top right) → Resources → + Add resource** (the menu entry appears when *Advanced mode* is on in your user profile):
 
