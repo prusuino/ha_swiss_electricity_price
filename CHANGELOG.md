@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Licence.** The source code is now under the GNU General Public License v3.0 (GPL-3.0). Versions up to and including 1.21.1 stay under the MIT License they were published with.
+
 ## 1.21.1 — 2026-12-31
 
 - **Fixed: next year's prices were missing where the operator publishes them in a file of its own.** Most operators register a new address with ElCom for every year; the integration looked at next year's only when this year's no longer worked. From August on it now reads both, so the preview of next year's price, its notification and, on 31 December, tomorrow's prices are there, and the change at midnight needs no request.
