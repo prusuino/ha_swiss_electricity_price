@@ -24,7 +24,8 @@ system services only; the grid price with all national levies, which is
 what `grid` was before, is called `dso`. Checked on Groupe E's own
 example, 1 January 2026 23:45: `grid` 0.1157 in the old answer, `dso`
 0.1157 and `grid` 0.0881 in the new one. A grid product therefore takes
-`dso` where a period has it, so its price is the same in both versions.
+`dso` where a period has it. For days from 2027 on the old answer's
+`grid` leaves the levies out as well (see `_MOVED`).
 
 The integration reads the component that belongs to the product's own type
 (`grid` for a grid product, `electricity` for an energy product) and puts
@@ -46,7 +47,7 @@ from __future__ import annotations
 import math
 import re
 from bisect import bisect_right
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -105,6 +106,20 @@ _STANDARD_RULES = {
 # for one quarter-hour count as no price from these addresses.
 _REQUEST_QUERY = {
     "api.bkw.ch/api/dyntariffs/v1/tariffs": {"tariff_type": "grid"},
+}
+
+# Addresses replaced by a new one, with the day from which on only the new
+# one gives the price an entry is set up for. Groupe E's tariff file 2027
+# still names version 2 of its interface, which runs until 1 April 2027, but
+# for days from 2027 on that version's `grid` no longer holds the national
+# levies: for all 96 quarter-hours of 1 January 2027 it is 2.66 Rp/kWh below
+# `dso` of version 3 and equal to `grid` there. Until 2026 it held them
+# (`integrated` less `grid` was the energy price of the tariff sheet).
+_MOVED = {
+    "api.tariffs.groupe-e.ch/v2/tariffs": (
+        "https://api.tariffs.groupe-e.ch/v3/tariffs",
+        datetime(2027, 1, 1, tzinfo=timezone(timedelta(hours=1))),
+    ),
 }
 
 # The Innostrom platform (https://portal.dynamische-stromtarife.ch/docs/apiv2):
@@ -421,12 +436,33 @@ def next_read_delay(slots: list[dict[str, Any]], now: datetime) -> timedelta:
     return _REGULAR
 
 
-async def async_fetch_slots(session: ClientSession, url: str, component: str, now: datetime, headers: dict[str, str] | None = None) -> list[dict[str, Any]]:
-    """Read a dynamic product's prices for today and tomorrow."""
+async def _async_fetch_address(session: ClientSession, url: str, component: str, now: datetime, headers: dict[str, str] | None) -> list[dict[str, Any]]:
     async with session.get(request_url(url, now), headers=headers, timeout=ClientTimeout(total=25)) as response:
         response.raise_for_status()
         payload = await response.json(content_type=None)
     return parse_slots(payload, component, unambiguous=_bare_address(urlsplit(url)) in _REQUEST_QUERY)
+
+
+async def async_fetch_slots(session: ClientSession, url: str, component: str, now: datetime, headers: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Read a dynamic product's prices for today and tomorrow, from the
+    address that replaces the product's own where there is one (`_MOVED`).
+    On the day before the change today comes from the old address and
+    tomorrow from the new one; without an answer from the new one tomorrow
+    stays open, and the old one's figures are not taken in its place."""
+    moved = _MOVED.get(_bare_address(urlsplit(url)))
+    if moved is None:
+        return await _async_fetch_address(session, url, component, now, headers)
+    new_url, since = moved
+    if now >= since:
+        return await _async_fetch_address(session, new_url, component, now, headers)
+    slots = [slot for slot in await _async_fetch_address(session, url, component, now, headers) if slot["start"] < since]
+    if request_window(now)[1] > since:
+        try:
+            following = await _async_fetch_address(session, new_url, component, now, headers)
+        except (ClientError, TimeoutError, ValueError):
+            following = []
+        slots += [slot for slot in following if slot["start"] >= since]
+    return slots
 
 
 async def async_fetch_meter_slots(

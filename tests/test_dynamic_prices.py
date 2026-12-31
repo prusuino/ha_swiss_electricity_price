@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import pytest
+from aiohttp import ClientError
 
 from custom_components.elcom_tariffs.coordinator import ElcomTariffCoordinator, current_rate, is_priced, next_switch_time
 from custom_components.elcom_tariffs.dynamic_prices import (
@@ -286,6 +287,58 @@ async def test_the_prices_are_fetched_with_the_period_and_the_given_headers():
 async def test_a_refused_request_raises():
     with pytest.raises(RuntimeError, match="HTTP 400"):
         await async_fetch_slots(_Session(_Response({"detail": "too far ahead"}, 400)), API, "grid", at("2026-12-02 00:40:00"))
+
+
+GROUPE_E = "https://api.tariffs.groupe-e.ch/v2/tariffs/"
+
+
+def _version_3(day: str, dso: float) -> dict:
+    answer = published(day)
+    for item in answer["prices"]:
+        item["grid"] = {"energy": {"unit": "CHF/kWh", "value": round(dso - 0.0266, 4)}}
+        item["dso"] = {"base": {"unit": "CHF/y", "value": 36}, "energy": {"unit": "CHF/kWh", "value": dso}}
+    return answer
+
+
+class _Versions:
+    """Both versions of Groupe E's interface, each with its own answer."""
+
+    def __init__(self, **answers) -> None:
+        self.answers, self.asked = answers, []
+
+    def get(self, url, **_kwargs):
+        version = url.split("/")[3]
+        self.asked.append(version)
+        answer = self.answers[version]
+        if isinstance(answer, Exception):
+            raise answer
+        return _Response(answer)
+
+
+async def test_groupe_e_is_read_from_the_new_address_for_days_from_2027_on():
+    """Version 2 leaves the national levies out of `grid` from 2027 on."""
+    old = {"prices": published("2026-12-31", grid=lambda _: 0.10)["prices"] + published("2027-01-01", grid=lambda _: 0.0259)["prices"]}
+    session = _Versions(v2=old, v3=_version_3("2027-01-01", 0.0525))
+    slots = await async_fetch_slots(session, GROUPE_E, "grid", at("2026-12-31 16:00:00"))
+    assert len(slots) == 192
+    assert {slot["rp_kwh"] for slot in slots[:96]} == {10.0}
+    assert {slot["rp_kwh"] for slot in slots[96:]} == {5.25}
+    # from New Year on the old address is not asked any more
+    session = _Versions(v3=_version_3("2027-01-01", 0.0525))
+    slots = await async_fetch_slots(session, GROUPE_E, "grid", at("2027-01-01 00:00:00"))
+    assert {slot["rp_kwh"] for slot in slots} == {5.25}
+    assert session.asked == ["v3"]
+    # and long before it only the old one
+    session = _Versions(v2=published("2026-12-02", grid=rising))
+    assert len(await async_fetch_slots(session, GROUPE_E.rstrip("/"), "grid", at("2026-12-02 16:00:00"))) == 96
+
+
+@pytest.mark.parametrize("answer", [ClientError("down"), TimeoutError(), {"prices": []}])
+async def test_tomorrow_stays_open_while_the_new_address_has_no_prices(answer):
+    old = {"prices": published("2026-12-31", grid=lambda _: 0.10)["prices"] + published("2027-01-01", grid=lambda _: 0.0259)["prices"]}
+    slots = await async_fetch_slots(_Versions(v2=old, v3=answer), GROUPE_E, "grid", at("2026-12-31 16:00:00"))
+    assert len(slots) == 96
+    assert next_read_delay(slots, at("2026-12-31 16:00:00")) == timedelta(hours=1)
 
 
 def _at_address(name: str, url: str, tariff_type: str = "grid") -> dict:
