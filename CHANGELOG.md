@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.21.1 — 2026-12-31
 
 - **Fixed: next year's prices were missing where the operator publishes them in a file of its own.** Most operators register a new address with ElCom for every year; the integration looked at next year's only when this year's no longer worked. From August on it now reads both, so the preview of next year's price, its notification and, on 31 December, tomorrow's prices are there, and the change at midnight needs no request.
 - **Fixed: a product with the year in its name was lost at New Year.** "Basis Netz" that becomes "Basis Netz 2027" is recognised as the same product; the price goes on and nothing has to be chosen again. A product that is really replaced by others still has to be chosen anew, and a repair notice says so.
