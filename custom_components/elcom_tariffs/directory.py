@@ -22,6 +22,7 @@ import asyncio
 import logging
 import re
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, ClientTimeout
 
@@ -210,10 +211,10 @@ _NOT_A_TARIFF = ("manifest", "webmanifest", "favicon", "/wp-json", "schema", "si
 _TARIFF_HINTS = ("tarif", "tariff", "strom", "preis", "price", "prix", "prezz", "energ", "elcom", "maschin", "machine")
 
 
-def _pick_tariff_link(html: str) -> str | None:
-    """The most plausible tariff-file link on an operator's page: a .json
-    link whose name mentions tariffs or prices first, otherwise the first
-    .json link that is not site furniture."""
+def _tariff_links(html: str) -> list[str]:
+    """The .json links on an operator's page that are not site furniture,
+    the most plausible first: those whose address mentions tariffs or
+    prices, each group in the order of the page."""
     candidates: list[str] = []
     for found in _LINK_RE.findall(html):
         low = found.lower()
@@ -221,12 +222,39 @@ def _pick_tariff_link(html: str) -> str | None:
             continue
         if found not in candidates:
             candidates.append(found)
-    if not candidates:
-        return None
-    for found in candidates:
-        if any(hint in found.lower() for hint in _TARIFF_HINTS):
-            return found
-    return candidates[0]
+    return sorted(candidates, key=lambda found: not any(hint in found.lower() for hint in _TARIFF_HINTS))
+
+
+def _pick_tariff_link(html: str) -> str | None:
+    """The most plausible tariff-file link on an operator's page."""
+    return next(iter(_tariff_links(html)), None)
+
+
+def _absolute(url: str, found: str) -> str:
+    """A link found on the page `url` as a full address."""
+    if found.startswith("/"):
+        parts = urlsplit(url)
+        return f"{parts.scheme}://{parts.netloc}{found}"
+    if not found.startswith("http"):
+        return url.rsplit("/", 1)[0] + "/" + found
+    return found
+
+
+async def async_other_tariff_urls(hass: HomeAssistant, registered_url: str, known: str) -> list[str]:
+    """The other tariff files an operator's page links besides `known`, at
+    most three: some operators list one file per year on one page. []
+    for a registration that leads to a file directly."""
+    url = _with_scheme(registered_url)
+    if _is_direct_json_url(url):
+        return []
+    session = async_get_clientsession(hass)
+    async with session.get(url, headers=OPERATOR_REQUEST_HEADERS, timeout=ClientTimeout(total=25)) as resp:
+        resp.raise_for_status()
+        body = await resp.read()
+    if _looks_like_json(body):
+        return []
+    links = [_absolute(url, found) for found in _tariff_links(body.decode("utf-8", errors="replace"))]
+    return [link for link in links if link != known][:3]
 
 
 async def async_resolve_tariff_url(hass: HomeAssistant, registered_url: str) -> str:
@@ -262,11 +290,4 @@ async def async_resolve_tariff_url(hass: HomeAssistant, registered_url: str) -> 
         raise ValueError(
             f"No machine-readable tariff file could be found at the registered URL ({registered_url})"
         )
-    if found.startswith("/"):
-        from urllib.parse import urlsplit
-
-        parts = urlsplit(url)
-        found = f"{parts.scheme}://{parts.netloc}{found}"
-    elif not found.startswith("http"):
-        found = url.rsplit("/", 1)[0] + "/" + found
-    return found
+    return _absolute(url, found)

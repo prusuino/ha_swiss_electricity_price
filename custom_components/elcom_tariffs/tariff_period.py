@@ -15,6 +15,8 @@ exercised against real operator files outside of Home Assistant.
 """
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from datetime import date, timedelta
 from typing import Any
 
@@ -144,6 +146,48 @@ def select_upcoming_tariffs(tariffs: list[dict[str, Any]], today: date) -> tuple
         return [], None
     chosen = min(start for start, _r in future)
     return [r for start, r in future if start == chosen], chosen
+
+
+def records_ahead(tariffs: Iterable[dict[str, Any]], today: date) -> list[dict[str, Any]]:
+    """The records that begin after `today`; [] unless there is a price
+    among them. For next year's tariffs in a file of their own."""
+    ahead = [r for r in tariffs if (start := parse_iso_date(r.get("startDate"))) is not None and start > today]
+    return ahead if any(r.get("tariffType") in _PRICED_TYPES for r in ahead) else []
+
+
+def with_records_ahead(tariffs: list[dict[str, Any]], ahead: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`tariffs` with the records of next year's file added, unless the
+    file itself reaches as far: then it is the one to go by."""
+    begins = [start for r in ahead if (start := parse_iso_date(r.get("startDate"))) is not None]
+    if not begins:
+        return tariffs
+    own = [start for r in tariffs if r.get("tariffType") in _PRICED_TYPES and (start := parse_iso_date(r.get("startDate")))]
+    if any(start >= min(begins) for start in own):
+        return tariffs
+    # Levies of the coming year without prices give way to the file that has both.
+    kept = [r for r in tariffs if (start := parse_iso_date(r.get("startDate"))) is None or start < min(begins)]
+    return [*kept, *ahead]
+
+
+_YEAR = re.compile(r"[\s(\[,;/_-]*(?<!\d)20\d\d(?!\d)[)\]]*")
+
+
+def _without_year(name: str) -> str:
+    return " ".join(_YEAR.sub(" ", name).split()).casefold()
+
+
+def name_in_set(wanted: str | None, names: Iterable[str]) -> str | None:
+    """The name the product `wanted` has in a set of records: its own, or
+    the one name that differs from it in the year only. Some operators
+    write the year into the name ("Basis Netz" becomes "Basis Netz
+    2027"), which makes the same product a new one every January. None
+    when there is no such name or more than one."""
+    known = list(dict.fromkeys(names))
+    if not wanted or wanted in known:
+        return wanted or None
+    plain = _without_year(wanted)
+    same = [name for name in known if plain and _without_year(name) == plain]
+    return same[0] if len(same) == 1 else None
 
 
 _SECONDARY_METER_MARKERS = (

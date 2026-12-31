@@ -76,7 +76,7 @@ from .const import (
     OPERATOR_REQUEST_HEADERS,
     UPDATE_INTERVAL_HOURS,
 )
-from .directory import async_fetch_operator_url, async_resolve_tariff_url
+from .directory import async_fetch_operator_url, async_other_tariff_urls, async_resolve_tariff_url
 from .dynamic_prices import (
     COMPONENTS,
     LEVEL_DYNAMIC,
@@ -100,11 +100,14 @@ from .municipal_levy import applied_text, assign_keys, choice_records, is_levy_p
 from .municipal_levy import resolve as resolve_municipal_levy
 from .tariff_period import (
     is_secondary_meter_fee,
+    name_in_set,
     next_selection_change,
     parse_iso_date,
+    records_ahead,
     select_current_tariffs,
     select_upcoming_tariffs,
     tariff_validity_end,
+    with_records_ahead,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -121,6 +124,9 @@ _RETRY_LAST = timedelta(hours=4)
 # While the file holds no tariffs for today (the operator has not replaced
 # last year's yet), it is looked at more often than once a day.
 _OUTDATED_INTERVAL = timedelta(hours=6)
+# From this month on, next year's registration is looked up: operators
+# have to publish next year's tariffs by 31 August.
+_NEXT_YEAR_FROM_MONTH = 8
 
 # What reading a record of a file that does not follow the format raises.
 # ValueError covers time windows whose from/to are not HH:MM strings
@@ -546,6 +552,8 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         # The tariff file as last read (`raw`), with where and when.
         self._file: dict[str, Any] | None = None
         self._failures = 0
+        # Next year's records out of the file registered for next year.
+        self._ahead: list[dict[str, Any]] = []
         # What has been logged about the file, so that it is said once.
         self._selection_logged = "current"
         self._unreadable_logged: list[str] = []
@@ -836,6 +844,8 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             # text, so a 403 (bot protection) reads differently from a
             # timeout or a DNS failure in the log.
             raise UpdateFailed(f"Operator tariff data unreachable: {err}") from err
+        json_url, raw = await self._async_prefer_file_of_today(registered_url, json_url, raw)
+        raw = await self._async_add_next_year(registered_url, json_url, raw)
 
         return {
             "registered_url": registered_url,
@@ -843,6 +853,75 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             "read_at": dt_util.now().isoformat(),
             "raw": raw,
         }
+
+    async def _async_prefer_file_of_today(
+        self, registered_url: str, json_url: str, raw: dict[str, Any]
+    ) -> tuple[str, dict[str, Any]]:
+        """The file that has tariffs for today, where the registered page
+        links one per year and the first one holds another year's."""
+        today = dt_util.now().date()
+
+        def fits(file: dict[str, Any]) -> bool:
+            return select_current_tariffs(file.get("tariffs", []), today)[1] in ("current", "undated")
+
+        if self.config_entry.data.get(CONF_URL_IS_MANUAL):
+            return json_url, raw
+        try:
+            if fits(raw):
+                return json_url, raw
+            for other in await async_other_tariff_urls(self.hass, registered_url, json_url):
+                if (file := await self._async_try_file(other)) is not None and file.get("tariffs") and fits(file):
+                    return other, file
+        except Exception as err:  # noqa: BLE001 - the first file stays
+            _LOGGER.debug("%s: no other file looked at: %s", self.config_entry.title, err)
+        return json_url, raw
+
+    async def _async_try_file(self, url: str) -> dict[str, Any] | None:
+        """The file behind one of several links of a page, None when it cannot be read."""
+        try:
+            return await async_fetch_raw_tariffs(self.hass, url)
+        except Exception as err:  # noqa: BLE001 - the next link may do
+            _LOGGER.debug("%s: %s could not be read: %s", self.config_entry.title, url, err)
+            return None
+
+    async def _async_read_next_year(self, registered_url: str, json_url: str, today: date) -> list[dict[str, Any]]:
+        """Next year's records from the file registered for next year; []
+        when nothing else is registered or no file holds any."""
+        registered = await async_fetch_operator_url(self.hass, self.config_entry.data[CONF_OPERATOR_ID], today.year + 1)
+        if not registered or registered == registered_url:
+            return []
+        first = await async_resolve_tariff_url(self.hass, registered)
+        if first != json_url and (file := await self._async_try_file(first)):
+            if ahead := records_ahead(file.get("tariffs", []), today):
+                return ahead
+        for other in await async_other_tariff_urls(self.hass, registered, first):
+            if other != json_url and (file := await self._async_try_file(other)):
+                if ahead := records_ahead(file.get("tariffs", []), today):
+                    return ahead
+        return []
+
+    async def _async_add_next_year(self, registered_url: str, json_url: str, raw: dict[str, Any]) -> dict[str, Any]:
+        """Add next year's records where the operator publishes them in a
+        file of its own, registered for next year, and leaves this year's
+        file as it is. The preview and tomorrow's prices on 31 December
+        need them, and with them the new year begins without a request.
+        Looked up from August on (the deadline is 31 August) and only
+        while this year's file ends with the year. Once read they are
+        kept: a page that does not answer takes nothing away, and in
+        January they fill in until this year's registration works."""
+        now = dt_util.now()
+        tariffs = raw.get("tariffs")
+        if self.config_entry.data.get(CONF_URL_IS_MANUAL) or not isinstance(tariffs, list):
+            return raw
+        try:
+            if now.month >= _NEXT_YEAR_FROM_MONTH and not records_ahead(tariffs, now.date()):
+                self._ahead = await self._async_read_next_year(registered_url, json_url, now.date()) or self._ahead
+        except Exception as err:  # noqa: BLE001 - a preview must never cost today's price
+            _LOGGER.debug("%s: next year's file could not be read: %s", self.config_entry.title, err)
+        try:
+            return {**raw, "tariffs": with_records_ahead(tariffs, self._ahead)}
+        except _MALFORMED:
+            return raw
 
     def _build_data(self, file: dict[str, Any]) -> dict[str, Any]:
         """What the entities work with, out of a file: the records that
@@ -1224,15 +1303,30 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
 
     def _parse_for_entry(self, tariffs: list[dict[str, Any]]) -> dict[str, Any]:
         """One set of records as this entry sees it: the municipal levies
-        resolved with its grid product and its own choice of records."""
+        resolved with its grid product and its own choice of records. Its
+        two products go by the names it was set up with, also in a set
+        that has another year in their names."""
         data = self.config_entry.data
-        return self._parse_tariff_records(
+
+        def name_here(wanted: str | None, tariff_type: str) -> str | None:
+            names = (t["tariffName"] for t in tariffs if t.get("tariffType") == tariff_type and t.get("tariffName"))
+            return name_in_set(wanted, names) or wanted
+
+        energy, grid = data.get(CONF_ENERGY_PRODUCT), data.get(CONF_GRID_PRODUCT)
+        energy_here, grid_here = name_here(energy, "electricity"), name_here(grid, "grid")
+        parsed = self._parse_tariff_records(
             tariffs,
-            grid_product=data.get(CONF_GRID_PRODUCT),
-            energy_product=data.get(CONF_ENERGY_PRODUCT),
+            grid_product=grid_here,
+            energy_product=energy_here,
             municipality=data.get(CONF_MUNICIPALITY),
             municipal_levies=data.get(CONF_MUNICIPAL_LEVIES),
         )
+        renamed = [("energy", energy_here, energy), ("grid", grid_here, grid)]
+        renamed += [("cantonal", name_in_set(n, parsed["cantonal"]) or n, n) for n in data.get(CONF_CANTONAL_LEVIES) or []]
+        for group, here, own in renamed:
+            if own and here != own:
+                parsed[group] = {own if name == here else name: product for name, product in parsed[group].items()}
+        return parsed
 
     @classmethod
     def _parse_tariff_records(
