@@ -9,8 +9,10 @@ import pytest
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.elcom_tariffs.levies import national_levies_of
 from custom_components.elcom_tariffs.const import (
     CONF_ENERGY_PRODUCT,
     CONF_GRID_INCLUDES_LEVIES,
@@ -71,7 +73,7 @@ async def test_setup_with_operator_and_products(hass: HomeAssistant, enable_cust
     assert result["description_placeholders"] == {"count": "2"}
     result = await _pick_operator(hass, result)
     assert result["step_id"] == "location"
-    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "levies": "3.03"}
+    assert result["description_placeholders"] == {"operator": "Musterwerk AG", "levies": f"{national_levies_of(dt_util.now().year):.2f}"}
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {CONF_MUNICIPALITY: "Musterwil", CONF_ENERGY_PRODUCT: "Basic Energie", CONF_GRID_PRODUCT: "Basic Netz", CONF_GRID_INCLUDES_LEVIES: True},

@@ -302,8 +302,8 @@ async def test_one_energy_rate_with_a_dynamic_grid_tariff_is_no_flat_rate(hass: 
     assert attributes["tariff_level"] == attributes["next_level"] == "Dynamic tariff"
 
 
-async def test_one_energy_rate_with_a_fixed_grid_tariff_stays_a_flat_rate(hass: HomeAssistant, wednesday_morning, dynamic_host) -> None:
-    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie"}))
+async def test_one_energy_rate_with_one_fixed_grid_rate_stays_a_flat_rate(hass: HomeAssistant, wednesday_morning, dynamic_host) -> None:
+    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie", CONF_GRID_PRODUCT: "Basic Netz"}))
     assert state_of(hass, LEVEL).state == state_of(hass, PRICE).attributes["tariff_level"] == "Flat tariff"
 
 

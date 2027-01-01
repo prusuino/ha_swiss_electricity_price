@@ -314,7 +314,35 @@ def current_rate(product: dict[str, Any], now: datetime) -> tuple[float | None, 
     active = _current_window(product.get("windows", []), now)
     if active is None:
         return None, None
+    if product.get("seasonal"):
+        # Rates that change with the season: high and low are the highest
+        # and the lowest rate of this month, not of the whole year.
+        rates = rates_in_month(product, now.month)
+        if active["rp_kwh"] in rates:
+            return active["rp_kwh"], _price_level(rates, active["rp_kwh"])
     return active["rp_kwh"], active["level"]
+
+
+def rates_in_month(product: dict[str, Any], month: int) -> list[float]:
+    """The distinct rates (Rp/kWh, ascending) of the product's windows
+    that apply in the month (1-12). Every rate of the product where no
+    window applies in it (a file that leaves a season out)."""
+    windows = product.get("windows") or []
+    abbr = MONTH_ABBR[month - 1]
+    rates = {w["rp_kwh"] for w in windows if not w.get("months") or abbr in w["months"]}
+    return sorted(rates or {w["rp_kwh"] for w in windows})
+
+
+def level_rate(product: dict[str, Any], key: str, when: datetime) -> float | None:
+    """The product's high or low reference rate (`high_rp_kwh` /
+    `low_rp_kwh`): the fixed one, or for rates that change with the season
+    the highest or lowest of the month of `when`. A season with one rate
+    has that rate at both levels. None for a product with one rate."""
+    fixed: float | None = product.get(key)
+    if fixed is None or not product.get("seasonal"):
+        return fixed
+    rates = rates_in_month(product, when.month)
+    return rates[-1] if key == "high_rp_kwh" else rates[0]
 
 
 def standard_in_force(product: dict[str, Any], now: datetime) -> dict[str, Any] | None:
@@ -1204,8 +1232,11 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             # A price by the quarter-hour has no high and low rate to compare.
             return
 
+        starts = dt_util.start_of_local_day(date.fromisoformat(upcoming["valid_from"]))
+
         def level(product: dict[str, Any], key: str) -> float:
-            value: float | None = product.get(key)
+            # Both sets at the season the new one starts in.
+            value = level_rate(product, key, starts)
             return value if value is not None else product["windows"][0]["rp_kwh"]
 
         old_high = level(old_e, "high_rp_kwh") + level(old_g, "high_rp_kwh")
@@ -1523,6 +1554,31 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             _LOGGER.warning("%s: prices above 3 CHF/kWh in the operator's file, reading them as Rp/kWh", t.get("tariffName"))
             prices = [p / 100 for p in prices]
             raw_windows = [{**w, "price": w["price"] / 100} for w in raw_windows]
+        months = [normalize_months(w.get("months")) for w in raw_windows]
+
+        def in_month(abbr: str) -> set[float]:
+            return {w["price"] for w, own in zip(raw_windows, months) if own is None or abbr in own}
+
+        # Rates that change with the season AND within the day of a season
+        # (high and low tariff in winter, one rate in summer): the level
+        # and the high and low rate are then those of the month (see
+        # current_rate and level_rate). One rate all day that differs by
+        # season stays measured against the year: winter is its high
+        # tariff, summer its low tariff.
+        seasonal = any(own is not None for own in months) and any(len(in_month(abbr)) > 1 for abbr in MONTH_ABBR)
+
+        def same_season(own: list[str] | None) -> list[float]:
+            """The prices a window's level is measured against: those of
+            the windows that share a month with it (the level of a winter
+            rate is not set by a summer rate)."""
+            if not seasonal:
+                return prices
+            return [
+                w["price"]
+                for w, other in zip(raw_windows, months)
+                if own is None or other is None or set(own) & set(other)
+            ]
+
         windows = [
             {
                 "from": w["from"],
@@ -1534,11 +1590,11 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
                 # as end of day.
                 "to_min": _MINUTES_PER_DAY if _parse_hhmm(w["to"]) == _MINUTES_PER_DAY - 1 else _parse_hhmm(w["to"]),
                 "weekdays": normalize_weekdays(w.get("weekdays"), language),
-                "months": normalize_months(w.get("months")),
+                "months": own,
                 "rp_kwh": round(w["price"] * 100, 3),
-                "level": _price_level(prices, w["price"]),
+                "level": _price_level(same_season(own), w["price"]),
             }
-            for w in raw_windows
+            for w, own in zip(raw_windows, months)
         ]
         schedule = [
             {
@@ -1556,6 +1612,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         low_rp = round(min(prices) * 100, 3) if len(distinct) >= 2 else None
         return {
             "windows": windows,
+            "seasonal": seasonal,
             "high_rp_kwh": high_rp,
             "low_rp_kwh": low_rp,
             "base_price_chf_month": base.get("price", 0),

@@ -1,5 +1,6 @@
-"""High-tariff binary sensor: on while the configured energy tariff is on
-its high rate. The tariff-level sensor shows the same thing as text; a
+"""High-tariff binary sensor: on while the configured tariff is on its
+high rate (the energy product's, or the grid product's where energy has
+one rate). The tariff-level sensor shows the same thing as text; a
 binary sensor is the handier form for automation conditions and
 dashboard conditional cards. Only created for tariffs that actually have
 more than one level."""
@@ -16,9 +17,9 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_ENERGY_PRODUCT, CONF_MANUAL_HIGH_RP, DOMAIN
-from .coordinator import ElcomTariffCoordinator, current_rate
+from .coordinator import ElcomTariffCoordinator
 from .device import device_info, entity_id_prefix
-from .price_schedule import level_at, level_change_attributes, localized
+from .price_schedule import entry_has_levels, entry_level_at, level_change_attributes, localized
 
 # Read from the coordinator; nothing is requested per entity.
 PARALLEL_UPDATES = 0
@@ -35,7 +36,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     product = entry.data.get(CONF_ENERGY_PRODUCT)
     if not product:
         return
-    if (now := data.get("energy", {}).get(product)) and not _has_levels(now):
+    if data.get("energy", {}).get(product) and not entry_has_levels(coordinator, entry):
         # One rate now: the sensor of the years with two would stay
         # unavailable for good.
         registry = er.async_get(hass)
@@ -48,7 +49,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         """The tariff may get its second rate with a new year: the sensor
         is added then, without a reload."""
         nonlocal added
-        if not added and _has_levels((coordinator.data or {}).get("energy", {}).get(product) or {}):
+        if not added and entry_has_levels(coordinator, entry):
             added = True
             async_add_entities([ElcomHighTariffBinarySensor(hass, coordinator, entry, prefix, product)])
 
@@ -56,12 +57,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     entry.async_on_unload(coordinator.async_add_listener(_async_follow_tariff))
 
 
-def _has_levels(product: dict[str, Any]) -> bool:
-    return product.get("high_rp_kwh") is not None and product.get("low_rp_kwh") is not None
-
-
 class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], BinarySensorEntity):
-    """On while the energy tariff (the configured product, or the manually
+    """On while the tariff (the configured products, or the manually
     entered rates) is on its high rate — resolved against the clock on
     every read, refreshed at every window boundary like the sensors."""
 
@@ -78,6 +75,7 @@ class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], Bin
     ) -> None:
         super().__init__(coordinator)
         self._hass_ref = hass
+        self._entry = entry
         self._product = product
         self._attr_unique_id = f"{entry.entry_id}_high_tariff"
         self._attr_device_info = device_info(hass, entry)
@@ -94,16 +92,18 @@ class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], Bin
     def available(self) -> bool:
         # Not while the tariff has one rate (it may lose the second with
         # a new year): "off" would say low tariff.
-        return super().available and _has_levels(self._data())
+        return super().available and bool(self._data()) and entry_has_levels(self.coordinator, self._entry)
 
     @property
     def is_on(self) -> bool | None:
-        _, level = current_rate(self._data(), dt_util.now())
-        return None if level is None else level == "high"
+        level = entry_level_at(self.coordinator, self._entry)
+        key = level[0](dt_util.now()) if level else None
+        # A season with one rate is neither high nor low tariff.
+        return None if key in (None, "flat") else key == "high"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        d = self._data()
-        if not d:
+        level = entry_level_at(self.coordinator, self._entry)
+        if not level:
             return {}
-        return localized(level_change_attributes(level_at(d), [d], dt_util.now()), self._hass_ref)
+        return localized(level_change_attributes(*level, dt_util.now()), self._hass_ref)

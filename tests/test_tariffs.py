@@ -13,9 +13,11 @@ from custom_components.elcom_tariffs.coordinator import (
     _time_in_window,
     current_rate,
     decode_tariff_file,
+    level_rate,
     next_switch_time,
     normalize_months,
     normalize_weekdays,
+    rates_in_month,
     weekday_language,
 )
 from custom_components.elcom_tariffs.tariff_period import (
@@ -179,10 +181,59 @@ def test_seasonal_windows_apply_in_their_months():
     product = ElcomTariffCoordinator._parse_time_tariff(record)
     assert product["windows"][0]["months"] == ["Jan", "Feb", "Mar", "Oct", "Nov", "Dec"]
     assert product["windows"][1]["to_min"] == 1440  # "23:59" closes the day
+    # one rate all day in either season: winter is the high tariff, summer the low one
+    assert product["seasonal"] is False
     assert current_rate(product, datetime(2026, 11, 9, 23, 59)) == (15.0, "high")
     assert current_rate(product, datetime(2026, 7, 9, 12, 0)) == (10.0, "low")
+    assert level_rate(product, "low_rp_kwh", datetime(2026, 11, 9)) == 10.0
     # the season changes at midnight, without a from/to boundary of its own
     assert next_switch_time([product], datetime(2026, 3, 31, 12, 0)) == datetime(2026, 4, 1, 0, 0)
+
+
+def test_high_and_low_are_those_of_the_season():
+    """#15: high and low tariff in winter, one rate in summer."""
+    winter = ["Jan", "Feb", "Mar", "Oct", "Nov", "Dec"]
+    summer = ["Apr", "May", "Jun", "Jul", "Aug", "Sep"]
+    record = {**ENERGY, "prices": {"energy": [
+        {"from": "06:00", "to": "21:00", "months": winter, "price": 0.117},
+        {"from": "21:00", "to": "23:59", "months": winter, "price": 0.109},
+        {"from": "00:00", "to": "23:59", "months": summer, "price": 0.083},
+        {"from": "00:00", "to": "06:00", "months": winter, "price": 0.109},
+    ]}}
+    product = ElcomTariffCoordinator._parse_time_tariff(record)
+    assert product["seasonal"] is True
+    assert [w["level"] for w in product["schedule"]] == ["high", "low", "flat", "low"]
+    assert current_rate(product, datetime(2027, 1, 12, 10, 0)) == (11.7, "high")
+    assert current_rate(product, datetime(2027, 1, 12, 23, 0)) == (10.9, "low")
+    assert current_rate(product, datetime(2027, 1, 12, 3, 0)) == (10.9, "low")
+    assert current_rate(product, datetime(2027, 7, 12, 10, 0)) == (8.3, "flat")
+    assert rates_in_month(product, 1) == [10.9, 11.7]
+    assert rates_in_month(product, 7) == [8.3]
+    # the reference rates: those of the month, the one rate of a season at both levels
+    assert level_rate(product, "high_rp_kwh", datetime(2027, 1, 12)) == 11.7
+    assert level_rate(product, "low_rp_kwh", datetime(2027, 1, 12)) == 10.9
+    assert level_rate(product, "high_rp_kwh", datetime(2027, 7, 12)) == level_rate(product, "low_rp_kwh", datetime(2027, 7, 12)) == 8.3
+
+
+def test_one_window_for_all_year_takes_its_level_from_the_season():
+    summer = ["Apr", "May", "Jun", "Jul", "Aug", "Sep"]
+    winter = ["Jan", "Feb", "Mar", "Oct", "Nov", "Dec"]
+    record = {**ENERGY, "prices": {"energy": [
+        {"from": "22:00", "to": "06:00", "price": 0.10},
+        {"from": "06:00", "to": "22:00", "months": winter, "price": 0.14},
+        {"from": "06:00", "to": "22:00", "months": summer, "price": 0.08},
+    ]}}
+    product = ElcomTariffCoordinator._parse_time_tariff(record)
+    assert current_rate(product, datetime(2027, 1, 12, 23, 0)) == (10.0, "low")
+    assert current_rate(product, datetime(2027, 7, 12, 23, 0)) == (10.0, "high")
+    assert current_rate(product, datetime(2027, 7, 12, 10, 0)) == (8.0, "low")
+
+
+def test_rates_without_months_keep_their_levels():
+    product = ElcomTariffCoordinator._parse_time_tariff(ENERGY)
+    assert product["seasonal"] is False
+    assert level_rate(product, "high_rp_kwh", datetime(2027, 7, 12)) == product["high_rp_kwh"]
+    assert level_rate(ElcomTariffCoordinator._parse_time_tariff(GRID), "high_rp_kwh", datetime(2027, 7, 12)) is None
 
 
 def test_a_product_without_windows_has_no_rate():

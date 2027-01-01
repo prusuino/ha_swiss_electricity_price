@@ -29,6 +29,7 @@ from custom_components.elcom_tariffs.levies import Levies
 from custom_components.elcom_tariffs.price_schedule import combined_price_at, hour_mean, next_change, schedule_attributes
 from custom_components.elcom_tariffs.tariff_period import next_selection_change, select_current_tariffs
 
+from .test_tariffs import GRID
 from .common import (
     COORDINATOR,
     ENERGY_2027,
@@ -346,13 +347,15 @@ GREEN_RATE = f"sensor.{PREFIX}_energy_green_energie"
 GREEN_HIGH = f"sensor.{PREFIX}_energy_green_energie_high"
 METER = f"sensor.{PREFIX}_metering_messung_standard"
 ONE_RATE_2027 = next_year(ENERGY, {"energy": [{"from": "00:00", "to": "00:00", "price": 0.11}], "base": {}})
+GRID_ONE_RATE_2027 = next_year(GRID_TWO_RATES, {"energy": [{"from": "00:00", "to": "00:00", "price": 0.09}], "base": {"price": 0}})
 GREEN_TWO_RATES_2027 = next_year(GREEN, {"energy": ENERGY_2027["prices"]["energy"], "base": {}})
 GREEN_NAMED_2027 = next_year({**GREEN, "tariffName": "Green Energie 2027"}, {"energy": [{"from": "00:00", "to": "00:00", "price": 0.15}], "base": {}})
 METERING_NAMED_2027 = next_year({**METERING, "tariffName": "Messung Standard 2027"}, {"base": {"price": 4.0, "priceUnit": "CHF/M"}})
 
 
 async def test_a_tariff_that_loses_its_second_rate_with_the_year(hass: HomeAssistant, new_years_eve, operator_host) -> None:
-    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, ONE_RATE_2027, GRID_TWO_RATES_2027, FEES_2027)
+    # one rate for energy and for the grid from 2027 (two for the grid alone would keep high and low tariff)
+    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, ONE_RATE_2027, GRID_ONE_RATE_2027, FEES_2027)
     entry = await setup_entry(hass, automatic_entry())
     assert state_of(hass, HIGH_TARIFF).state == STATE_OFF  # low tariff at 22:30
     registry = er.async_get(hass)
@@ -373,8 +376,8 @@ async def test_a_tariff_that_loses_its_second_rate_with_the_year(hass: HomeAssis
 
 
 async def test_a_tariff_that_gets_a_second_rate_with_the_year(hass: HomeAssistant, new_years_eve, operator_host) -> None:
-    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, GREEN_TWO_RATES_2027, GRID_TWO_RATES_2027, FEES_2027)
-    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie"}))
+    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, GREEN_TWO_RATES_2027, next_year(GRID), FEES_2027)
+    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie", CONF_GRID_PRODUCT: "Basic Netz"}))
     registry = er.async_get(hass)
     assert registry.async_get(HIGH_TARIFF) is None and registry.async_get(CALENDAR) is None
 

@@ -290,10 +290,9 @@ async def test_reconfigure_to_another_product_drops_the_entities_it_no_longer_ha
     assert entry.options[CONF_NATIONAL_LEVIES_RP] == 1.5  # the user's options stay
     # an entity that comes back keeps the id the user gave it: 14 + 10 + 0.5 + 1.5 = 26 Rp, x 1.081 = 28.106 Rp
     assert value_of(hass, "sensor.my_electricity_price") == 0.28106
-    # the flat product has no high tariff: its binary sensor and calendar are gone, not left behind unavailable
-    assert registry.async_get(f"binary_sensor.{PREFIX}_high_tariff") is None
-    assert registry.async_get(f"calendar.{PREFIX}_tariff") is None
-    assert hass.states.get(f"binary_sensor.{PREFIX}_high_tariff") is None
+    # one rate for energy, two for the grid: high and low tariff stay, with the grid's
+    assert hass.states.get(f"binary_sensor.{PREFIX}_high_tariff").state == "on"
+    assert registry.async_get(f"calendar.{PREFIX}_tariff") is not None
 
 
 async def test_reconfigure_with_the_same_selection_keeps_the_entities(hass: HomeAssistant, wednesday_morning, operator_host) -> None:

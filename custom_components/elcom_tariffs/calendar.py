@@ -21,7 +21,7 @@ from .const import CONF_MANUAL_HIGH_RP, DOMAIN
 from .coordinator import ElcomTariffCoordinator
 from .device import device_info, entity_id_prefix
 from .localization import tariff_level_text
-from .price_schedule import entry_level_product, entry_price_at, level_at, level_segments, segment_containing
+from .price_schedule import entry_has_levels, entry_level_at, entry_level_product, entry_price_at, level_segments, segment_containing
 
 # Read from the coordinator; nothing is requested per entity.
 PARALLEL_UPDATES = 0
@@ -30,7 +30,7 @@ PARALLEL_UPDATES = 0
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     coordinator: ElcomTariffCoordinator = entry.runtime_data
     product = entry_level_product(coordinator, entry)
-    if product and not _has_levels(product) and CONF_MANUAL_HIGH_RP not in entry.data:
+    if product and not entry_has_levels(coordinator, entry) and CONF_MANUAL_HIGH_RP not in entry.data:
         # One rate now: the calendar of the years with two would stay
         # unavailable for good.
         registry = er.async_get(hass)
@@ -43,16 +43,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
         """The tariff may get its second rate with a new year: the
         calendar is added then, without a reload."""
         nonlocal added
-        if not added and _has_levels(entry_level_product(coordinator, entry)):
+        if not added and entry_has_levels(coordinator, entry):
             added = True
             async_add_entities([ElcomTariffCalendar(hass, coordinator, entry, entity_id_prefix(entry))])
 
     _async_follow_tariff()
     entry.async_on_unload(coordinator.async_add_listener(_async_follow_tariff))
-
-
-def _has_levels(product: dict[str, Any] | None) -> bool:
-    return product is not None and product.get("high_rp_kwh") is not None and product.get("low_rp_kwh") is not None
 
 
 class ElcomTariffCalendar(CoordinatorEntity[ElcomTariffCoordinator], CalendarEntity):
@@ -71,12 +67,9 @@ class ElcomTariffCalendar(CoordinatorEntity[ElcomTariffCoordinator], CalendarEnt
         self._attr_device_info = device_info(hass, entry)
         self.entity_id = f"calendar.{prefix}_tariff"
 
-    def _product(self) -> dict[str, Any] | None:
-        return entry_level_product(self.coordinator, self._entry)
-
     @property
     def available(self) -> bool:
-        return super().available and _has_levels(self._product())
+        return super().available and entry_has_levels(self.coordinator, self._entry)
 
     def _event(self, start: datetime, end: datetime, level: str | None) -> CalendarEvent:
         priced = entry_price_at(self.coordinator, self._entry)
@@ -95,21 +88,21 @@ class ElcomTariffCalendar(CoordinatorEntity[ElcomTariffCoordinator], CalendarEnt
 
     @property
     def event(self) -> CalendarEvent | None:
-        product = self._product()
-        if not product:
+        level = entry_level_at(self.coordinator, self._entry)
+        if not level:
             return None
-        segment = segment_containing(level_at(product), [product], dt_util.now())
+        segment = segment_containing(*level, dt_util.now())
         if segment is None:
             return None
         return self._event(*segment)
 
     async def async_get_events(self, hass: HomeAssistant, start_date: datetime, end_date: datetime) -> list[CalendarEvent]:
-        product = self._product()
-        if not product:
+        level = entry_level_at(self.coordinator, self._entry)
+        if not level:
             return []
         start_date = dt_util.as_local(start_date)
         end_date = dt_util.as_local(end_date)
         return [
             self._event(seg_start, seg_end, level)
-            for seg_start, seg_end, level in level_segments(level_at(product), [product], start_date, end_date)
+            for seg_start, seg_end, level in level_segments(*level, start_date, end_date)
         ]

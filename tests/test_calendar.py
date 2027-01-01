@@ -64,8 +64,16 @@ async def test_without_a_price_the_stretches_are_still_listed(hass: HomeAssistan
 
 
 async def test_no_calendar_for_a_flat_tariff(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
-    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie"}))
+    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie", CONF_GRID_PRODUCT: "Basic Netz"}))
     assert er.async_get(hass).async_get(CALENDAR) is None
+
+
+async def test_one_energy_rate_has_the_calendar_of_the_grid_tariff(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie"}))
+    events = await _events(hass, CALENDAR, "2026-11-18 12:00:00", "2026-11-18 13:00:00")
+    assert [(event["start"], event["end"], event["summary"]) for event in events] == [
+        ("2026-11-18T06:00:00+01:00", "2026-11-18T22:00:00+01:00", "High tariff")
+    ]
 
 
 async def test_manual_rates_have_their_calendar_too(hass: HomeAssistant, wednesday_morning, operator_host) -> None:

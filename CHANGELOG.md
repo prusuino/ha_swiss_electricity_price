@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.22.0 — 2027-01-01
+
+- **Fixed: tariffs whose rates change with the season had the wrong level and the wrong high and low reference prices** (#15, reported by @jaboulet). High and low were measured against every rate of the year. With a high and a low tariff in winter and one cheaper rate in summer, the winter low tariff was therefore called "Medium tariff", the summer rate "Low tariff", and the low-tariff reference price showed the summer rate all year. The level is now measured against the rates of the current month, and the high and low reference prices (of each product and the combined ones) are those of the current month; they change with the season at midnight. A tariff with one rate all day that differs by season is not affected: winter stays its high tariff and summer its low tariff. The price itself was right before and is unchanged.
+- **Changed: with one rate for energy, the tariff level follows the grid tariff where that has a high and a low rate.** The combined price changes with the grid's rate, but the level said "Flat tariff" and there was no high-tariff binary sensor and no tariff calendar. The level sensor, the `tariff_level` and `next_level` attributes, the binary sensor and the calendar now show the grid tariff's high and low in that case; binary sensor and calendar are added by themselves. This also applies in a season in which an energy product with a high and a low tariff in the other season has one rate. Nothing changes where the energy product has a high and a low rate, and a tariff with one rate for both stays a "Flat tariff".
+- Fixed: the integration named itself with an old version number when it read an operator's file.
+
 ## 1.21.3 — 2027-01-01
 
 - **Fixed: Home Assistant was held up while an operator's dynamic prices were missing.** Past the last published price, the search for the next price change went through 400 days by the quarter-hour, at every update of the price sensor: many seconds each time, in which nothing else ran. It now ends two days after the last published price. This affected entries on a dynamic tariff whose operator did not answer for longer than its prices reached; the action `get_price` asked for a moment past the published prices did the same.

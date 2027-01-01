@@ -52,7 +52,7 @@ from .const import (
     DEFAULT_VAT_PERCENT,
     NATIONAL_LEVIES_RP,
 )
-from .coordinator import current_rate
+from .coordinator import current_rate, level_rate
 
 
 def national_levies_of(year: int) -> float:
@@ -76,8 +76,9 @@ def national_levies_in(entry: ConfigEntry, year: int) -> float:
 
 def level_rp(product: dict[str, Any], key: str | None) -> float:
     """A parsed product's high or low rate (`high_rp_kwh` / `low_rp_kwh`);
-    a flat product has only its one rate, which serves for both."""
-    value: float | None = product.get(key) if key else None
+    a flat product has only its one rate, which serves for both. Rates
+    that change with the season give those of the current month."""
+    value: float | None = level_rate(product, key, dt_util.now()) if key else None
     if value is not None:
         return value
     windows = product.get("windows") or []

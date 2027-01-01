@@ -128,12 +128,45 @@ def level_in_force(energy: dict[str, Any], grid: dict[str, Any], when: datetime)
     grid product whose standard tariff applies in its place leaves the
     level to the energy product."""
     level = current_rate(energy, when)[1]
+    if level != "flat":
+        return level
     following = grid.get("following")
     if following and when >= following["from"]:
         grid = following["product"]
-    if level == "flat" and grid.get("dynamic") and standard_in_force(grid, when) is None:
+    if grid.get("dynamic") and standard_in_force(grid, when) is None:
         return LEVEL_DYNAMIC
-    return level
+    # One rate for energy (all year, or in this season) with a high and a
+    # low rate for the grid: the price still changes, with the grid's.
+    grid_level = current_rate(grid, when)[1]
+    return grid_level if grid_level in ("high", "low", "medium") else level
+
+
+def entry_level_at(
+    coordinator: DataUpdateCoordinator[dict[str, Any]], entry: ConfigEntry
+) -> tuple[Callable[[datetime], str | None], list[dict[str, Any]]] | None:
+    """The entry's tariff level as a function of time, plus the products
+    whose windows mark its changes: energy and grid product (see
+    level_in_force), or the manual entry's own windows. None while the
+    energy product is not in the fetched data."""
+    data = coordinator.data or {}
+    if CONF_MANUAL_HIGH_RP in entry.data:
+        return (level_at(data), [data]) if data else None
+    energy = data.get("energy", {}).get(entry.data.get(CONF_ENERGY_PRODUCT))
+    if not energy:
+        return None
+    grid = data.get("grid", {}).get(entry.data.get(CONF_GRID_PRODUCT)) or {}
+    return (lambda when: level_in_force(energy, grid, when)), ([energy, grid] if grid and not grid.get("dynamic") else [energy])
+
+
+def entry_has_levels(coordinator: DataUpdateCoordinator[dict[str, Any]], entry: ConfigEntry) -> bool:
+    """Whether the entry's tariff has a high and a low level at all: two
+    rates for energy, or for the grid where its rates are fixed ones."""
+    data = coordinator.data or {}
+    if CONF_MANUAL_HIGH_RP in entry.data:
+        return data.get("low_rp_kwh") is not None
+    energy = data.get("energy", {}).get(entry.data.get(CONF_ENERGY_PRODUCT)) or {}
+    grid = data.get("grid", {}).get(entry.data.get(CONF_GRID_PRODUCT)) or {}
+    return energy.get("low_rp_kwh") is not None or (not grid.get("dynamic") and grid.get("low_rp_kwh") is not None)
 
 
 def level_at(product: dict[str, Any]) -> Callable[[datetime], str | None]:

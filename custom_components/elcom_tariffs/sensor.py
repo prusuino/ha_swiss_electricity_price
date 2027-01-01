@@ -30,7 +30,7 @@ from .const import (
     CONF_MUNICIPALITY,
     DOMAIN,
 )
-from .coordinator import ElcomTariffCoordinator, current_rate, standard_in_force
+from .coordinator import ElcomTariffCoordinator, current_rate, level_rate, standard_in_force
 from .device import device_info, entity_id_prefix
 from .levies import Levies, entry_levies
 from .levies import level_rp as _level_rp
@@ -41,6 +41,7 @@ from .price_schedule import (
     extreme_of_day,
     level_at,
     level_change_attributes,
+    entry_level_at,
     level_in_force,
     localized,
     manual_price_at,
@@ -343,8 +344,9 @@ class ElcomTariffSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity)
 
 
 class ElcomTariffLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity):
-    """Fixed high-tariff or low-tariff reference price of a tariff product
-    (independent of the current time)."""
+    """High-tariff or low-tariff reference price of a tariff product:
+    independent of the time of day, and for rates that change with the
+    season the one of the current month."""
 
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
@@ -375,7 +377,8 @@ class ElcomTariffLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEn
 
     @property
     def native_value(self) -> float | None:
-        rp = self._data().get(self._level_key)
+        # For rates that change with the season: those of this month.
+        rp = level_rate(self._data(), self._level_key, dt_util.now())
         return round(rp / 100, 5) if rp is not None else None
 
     @property
@@ -635,7 +638,7 @@ class ElcomTariffStatusSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
         return {
             "energy_product": self._entry.data[CONF_ENERGY_PRODUCT],
             "schedule": d.get("schedule"),
-            **localized(level_change_attributes(level_at(d), [d], dt_util.now()), self._hass_ref),
+            **localized(level_change_attributes(*(entry_level_at(self.coordinator, self._entry) or (level_at(d), [d])), dt_util.now()), self._hass_ref),
         }
 
 
@@ -964,8 +967,9 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
 
 
 class ElcomPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity):
-    """Combined high-tariff or low-tariff reference price (fixed, independent
-    of the current time)."""
+    """Combined high-tariff or low-tariff reference price: independent of
+    the time of day, and for rates that change with the season the one of
+    the current month."""
 
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
