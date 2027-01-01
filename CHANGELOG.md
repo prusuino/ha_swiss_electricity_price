@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.21.3 — 2027-01-01
 
 - **Fixed: Home Assistant was held up while an operator's dynamic prices were missing.** Past the last published price, the search for the next price change went through 400 days by the quarter-hour, at every update of the price sensor: many seconds each time, in which nothing else ran. It now ends two days after the last published price. This affected entries on a dynamic tariff whose operator did not answer for longer than its prices reached; the action `get_price` asked for a moment past the published prices did the same.
 - **Fixed: the high-tariff and low-tariff reference prices were unknown when only the energy tariff or only the grid tariff has two rates.** High and low tariff for energy with one grid price is a common pair; the one rate now counts at both levels. They stay without a value when neither has two rates, and on a dynamic tariff.
