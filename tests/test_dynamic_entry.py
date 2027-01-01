@@ -294,6 +294,19 @@ async def test_energy_and_grid_can_both_be_dynamic(hass: HomeAssistant, wednesda
     assert registry.async_get(f"calendar.{PREFIX}_tariff") is None
 
 
+async def test_one_energy_rate_with_a_dynamic_grid_tariff_is_no_flat_rate(hass: HomeAssistant, wednesday_morning, dynamic_host) -> None:
+    await setup_entry(hass, dynamic_grid_entry(**{CONF_ENERGY_PRODUCT: "Green Energie"}))
+    assert state_of(hass, LEVEL).state == "Dynamic tariff"
+    assert state_of(hass, LEVEL).attributes["next_change"] is None
+    attributes = state_of(hass, PRICE).attributes
+    assert attributes["tariff_level"] == attributes["next_level"] == "Dynamic tariff"
+
+
+async def test_one_energy_rate_with_a_fixed_grid_tariff_stays_a_flat_rate(hass: HomeAssistant, wednesday_morning, dynamic_host) -> None:
+    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie"}))
+    assert state_of(hass, LEVEL).state == state_of(hass, PRICE).attributes["tariff_level"] == "Flat tariff"
+
+
 LOWEST = f"sensor.{PREFIX}_price_lowest_start"
 HIGHEST = f"sensor.{PREFIX}_price_highest_start"
 

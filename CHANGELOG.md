@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Changed: a product or municipality that is gone from the operator's file is no longer replaced by the first one of the list.** When the stored name is missing, the field in the **Configure** dialog is now empty and has to be filled in. Before, the first name stood there and could be saved unnoticed, with the price of another tariff. A name that is the only one on offer is still filled in.
+- **Fixed: the tariff level said "Flat tariff" with one rate for energy and a dynamic grid tariff.** It now says "Dynamic tariff", in the tariff level sensor, in the attributes of the price and in the answers of the actions. With high and low tariff for energy the level stays the energy tariff's, as before. Prices are not affected.
+
 ## 1.21.2 — 2026-12-31
 
 - **Fixed: the price of Groupe E's Vario grid tariff would have been 2.66 Rp/kWh too low from 1 January 2027 on**, 2.88 with VAT. For days from 2027 on, version 2 of Groupe E's interface, which its tariff file still names, leaves the national levies out of the grid price. The integration now reads version 3 for these days, where the figure with the levies is given ([#13](https://github.com/prusuino/ha_swiss_electricity_price/issues/13)). Nothing has to be set.

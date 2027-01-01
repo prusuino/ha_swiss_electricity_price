@@ -180,10 +180,11 @@ def _dynamic_record(raw: dict[str, Any], tariff_type: str, name: str) -> dict[st
 NOT_LISTED = "__not_listed__"
 
 
-def _municipality_selector(hass: HomeAssistant, municipalities: list[str], current: str | None) -> tuple[SelectSelector, str]:
+def _municipality_selector(hass: HomeAssistant, municipalities: list[str], current: str | None) -> tuple[SelectSelector, Any]:
     """The file's municipalities and, last, the choice for one that is not
     among them. Defaults to the stored municipality while the file has it,
-    to "not listed" for an entry stored without one, else to the first."""
+    to "not listed" for an entry stored without one, to the first at setup.
+    A stored one that is gone leaves the field empty (see _select)."""
     selector = SelectSelector(
         SelectSelectorConfig(
             options=[SelectOptionDict(value=name, label=name) for name in municipalities]
@@ -194,6 +195,8 @@ def _municipality_selector(hass: HomeAssistant, municipalities: list[str], curre
     )
     if current in municipalities:
         return selector, str(current)
+    if current:
+        return selector, vol.UNDEFINED
     return selector, NOT_LISTED if current == "" else municipalities[0]
 
 
@@ -844,10 +847,12 @@ def _unique_id(operator_id: str, municipality: str, energy_product: str, grid_pr
     return f"{operator_id}_{municipality}_{energy_product}_{grid_product}"
 
 
-def _select(options: list[str], current: str | None) -> tuple[SelectSelector, str]:
+def _select(options: list[str], current: str | None) -> tuple[SelectSelector, Any]:
     """A dropdown over the operator's current names, defaulting to the
-    stored choice when the file still has it and to the first name
-    otherwise (the stored one was renamed or dropped)."""
+    stored choice when the file still has it. When that one was renamed or
+    dropped, the field starts empty and has to be filled in: any name put
+    there would be saved unnoticed, with another tariff's price. Only a
+    name that is the single one on offer is put there."""
     selector = SelectSelector(
         SelectSelectorConfig(
             options=[SelectOptionDict(value=o, label=o) for o in options],
@@ -855,7 +860,9 @@ def _select(options: list[str], current: str | None) -> tuple[SelectSelector, st
             sort=False,
         )
     )
-    return selector, current if current in options else options[0]
+    if current in options:
+        return selector, current
+    return selector, options[0] if len(options) == 1 else vol.UNDEFINED
 
 
 class ElcomTariffOptionsFlow(OptionsFlow):

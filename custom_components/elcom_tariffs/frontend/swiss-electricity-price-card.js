@@ -457,7 +457,7 @@
         element("small", "", text(hass, "unit"))
       );
       const parts = [];
-      // tariff_level is that of the energy product: "flat" with a dynamic grid
+      // tariff_level can be that of the energy product ("high") with a dynamic grid
       // tariff. A curve by the quarter-hour is a dynamic price.
       if (this._slots.some((s) => s.end - s.start < HOUR)) parts.push(text(hass, "dynamic"));
       else if (typeof attributes.tariff_level === "string") parts.push(attributes.tariff_level);

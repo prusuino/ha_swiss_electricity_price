@@ -5,9 +5,10 @@ figures alone do not."""
 from __future__ import annotations
 
 import pytest
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 
 from custom_components.elcom_tariffs.const import (
     CONF_CANTONAL_LEVIES,
@@ -128,7 +129,7 @@ async def test_a_renamed_product_is_chosen_again_from_the_current_names(hass: Ho
     assert hass.states.get(PRICE).state == "unavailable"
 
     result = await _open(hass, entry)
-    # no municipality to choose, and the first current name stands in for the one that is gone
+    # no municipality to choose, and the only current name stands in for the one that is gone
     assert _defaults(result) == {CONF_ENERGY_PRODUCT: "MW Basic Energie", CONF_GRID_PRODUCT: "MW Basic Netz", **FIGURES, CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP: 0.0}
     result = await _save(hass, result, {CONF_ENERGY_PRODUCT: "MW Basic Energie", CONF_GRID_PRODUCT: "MW Basic Netz", **FIGURES})
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -136,6 +137,24 @@ async def test_a_renamed_product_is_chosen_again_from_the_current_names(hass: Ho
     assert entry.unique_id == f"{OPERATOR_ID}_Musterwil_MW Basic Energie_MW Basic Netz"
     # 12 + 8 + 1.5 = 21.5 Rp, x 1.081 = 23.2415 Rp
     assert round(value_of(hass, PRICE), 4) == 0.2324
+
+
+async def test_what_is_gone_from_the_file_has_to_be_chosen_by_hand(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    """Of several names none is put in the place of the one that is gone: it would be saved unnoticed."""
+    entry = await setup_entry(
+        hass, automatic_entry({CONF_MUNICIPALITY: "Altwil", CONF_ENERGY_PRODUCT: "Alte Energie", CONF_GRID_PRODUCT: "Altes Netz"})
+    )
+    result = await _open(hass, entry)
+    fields = {str(key): key.default for key in result["data_schema"].schema}
+    for field in SELECTION:
+        assert isinstance(fields[field], vol.Undefined)
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(result["flow_id"], {**SELECTION, **FIGURES} | {CONF_GRID_PRODUCT: None})
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(result["flow_id"], FIGURES)
+    assert entry.data[CONF_GRID_PRODUCT] == "Altes Netz"
+    await _save(hass, result, {**SELECTION, **FIGURES})
+    assert {field: entry.data[field] for field in SELECTION} == SELECTION
 
 
 async def test_cantonal_levies_are_chosen_in_the_dialog(hass: HomeAssistant, wednesday_morning, operator_host) -> None:

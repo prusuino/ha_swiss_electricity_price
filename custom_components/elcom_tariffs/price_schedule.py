@@ -32,8 +32,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import CONF_ENERGY_PRODUCT, CONF_GRID_PRODUCT, CONF_MANUAL_HIGH_RP, CONF_MUNICIPALITY
-from .coordinator import current_rate, next_switch_time
-from .dynamic_prices import QUARTER
+from .coordinator import current_rate, next_switch_time, standard_in_force
+from .dynamic_prices import LEVEL_DYNAMIC, QUARTER
 from .levies import Levies, entry_levies
 from .localization import tariff_level_text
 from .municipal_levy import levy_of_entry
@@ -65,10 +65,11 @@ def combined_price_at(
     """The automatic entry's combined price (energy + grid rate active at
     the moment, municipality levy, the levies and VAT) as a function of
     time — the same arithmetic as the combined-price sensor's state. The
-    level is the energy product's, like the tariff-level sensor."""
+    level is the one of the tariff-level sensor (see level_in_force)."""
 
     def price_at(when: datetime) -> tuple[float | None, str | None]:
-        energy_rp, level = current_rate(energy, when)
+        energy_rp = current_rate(energy, when)[0]
+        level = level_in_force(energy, grid, when)
         grid_rp = current_rate(grid, when)[0]
         if energy_rp is None or grid_rp is None:
             # A dynamic product without a published price for that moment:
@@ -112,6 +113,21 @@ def manual_price_at(data: dict[str, Any], levies: Levies) -> PriceAt:
         return levies.total_chf(rp, 0.0, when=when), level
 
     return price_at
+
+
+def level_in_force(energy: dict[str, Any], grid: dict[str, Any], when: datetime) -> str | None:
+    """The tariff level of an entry: the energy product's, as high and low
+    tariff are its rates. With one rate for energy and a dynamic grid
+    product the price is a dynamic one, though, and not a flat rate. A
+    grid product whose standard tariff applies in its place leaves the
+    level to the energy product."""
+    level = current_rate(energy, when)[1]
+    following = grid.get("following")
+    if following and when >= following["from"]:
+        grid = following["product"]
+    if level == "flat" and grid.get("dynamic") and standard_in_force(grid, when) is None:
+        return LEVEL_DYNAMIC
+    return level
 
 
 def level_at(product: dict[str, Any]) -> Callable[[datetime], str | None]:

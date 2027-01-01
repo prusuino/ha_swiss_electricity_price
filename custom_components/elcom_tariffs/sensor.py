@@ -40,6 +40,7 @@ from .price_schedule import (
     extreme_of_day,
     level_at,
     level_change_attributes,
+    level_in_force,
     localized,
     manual_price_at,
     municipal_rate,
@@ -546,8 +547,8 @@ class ElcomTariffStatusSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
 
     @property
     def native_value(self) -> str | None:
-        _, level = current_rate(self._energy(), dt_util.now())
-        return tariff_level_text(level, self._hass_ref)
+        grid = (self.coordinator.data or {}).get("grid", {}).get(self._entry.data.get(CONF_GRID_PRODUCT)) or {}
+        return tariff_level_text(level_in_force(self._energy(), grid, dt_util.now()), self._hass_ref)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -846,7 +847,7 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
             return {}
         now = dt_util.now()
         levies = self._levies()
-        energy_rp_now, energy_level = current_rate(c["energy"], now)
+        energy_rp_now = current_rate(c["energy"], now)[0]
         grid_rp_now = current_rate(c["grid"], now)[0]
         municipality_rp = c["municipality"]["rp_kwh"] or 0
         if energy_rp_now is None or grid_rp_now is None:
@@ -870,7 +871,7 @@ class ElcomPriceCurrentSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorE
                 grid_product=self._entry.data[CONF_GRID_PRODUCT],
                 municipality=self._entry.data.get(CONF_MUNICIPALITY) or c["municipality"].get("product_name", ""),
             ),
-            "tariff_level": tariff_level_text(energy_level, self._hass_ref),
+            "tariff_level": tariff_level_text(level_in_force(c["energy"], c["grid"], now), self._hass_ref),
             # None for entries created before 1.5.0 (the choice did not exist yet).
             "grid_includes_national_levies": self._entry.data.get(CONF_GRID_INCLUDES_LEVIES),
             **_standard_attributes(c, now),
