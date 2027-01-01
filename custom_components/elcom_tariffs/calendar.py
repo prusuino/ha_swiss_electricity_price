@@ -11,12 +11,13 @@ from typing import Any
 
 from homeassistant.components.calendar import CalendarEntity, CalendarEvent
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import CONF_MANUAL_HIGH_RP, DOMAIN
 from .coordinator import ElcomTariffCoordinator
 from .device import device_info, entity_id_prefix
 from .localization import tariff_level_text
@@ -29,8 +30,29 @@ PARALLEL_UPDATES = 0
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback) -> None:
     coordinator: ElcomTariffCoordinator = entry.runtime_data
     product = entry_level_product(coordinator, entry)
-    if product and product.get("high_rp_kwh") is not None and product.get("low_rp_kwh") is not None:
-        async_add_entities([ElcomTariffCalendar(hass, coordinator, entry, entity_id_prefix(entry))])
+    if product and not _has_levels(product) and CONF_MANUAL_HIGH_RP not in entry.data:
+        # One rate now: the calendar of the years with two would stay
+        # unavailable for good.
+        registry = er.async_get(hass)
+        if entity_id := registry.async_get_entity_id("calendar", DOMAIN, f"{entry.entry_id}_tariff_calendar"):
+            registry.async_remove(entity_id)
+    added = False
+
+    @callback
+    def _async_follow_tariff() -> None:
+        """The tariff may get its second rate with a new year: the
+        calendar is added then, without a reload."""
+        nonlocal added
+        if not added and _has_levels(entry_level_product(coordinator, entry)):
+            added = True
+            async_add_entities([ElcomTariffCalendar(hass, coordinator, entry, entity_id_prefix(entry))])
+
+    _async_follow_tariff()
+    entry.async_on_unload(coordinator.async_add_listener(_async_follow_tariff))
+
+
+def _has_levels(product: dict[str, Any] | None) -> bool:
+    return product is not None and product.get("high_rp_kwh") is not None and product.get("low_rp_kwh") is not None
 
 
 class ElcomTariffCalendar(CoordinatorEntity[ElcomTariffCoordinator], CalendarEntity):
@@ -54,7 +76,7 @@ class ElcomTariffCalendar(CoordinatorEntity[ElcomTariffCoordinator], CalendarEnt
 
     @property
     def available(self) -> bool:
-        return super().available and self._product() is not None
+        return super().available and _has_levels(self._product())
 
     def _event(self, start: datetime, end: datetime, level: str | None) -> CalendarEvent:
         priced = entry_price_at(self.coordinator, self._entry)

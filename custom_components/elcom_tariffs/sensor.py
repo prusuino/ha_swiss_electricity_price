@@ -14,6 +14,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -69,6 +70,18 @@ _FEE_UNITS = {
 PARALLEL_UPDATES = 0
 
 
+# The kinds of entity named after a product the operator may rename with the year.
+_YEARLY_CATEGORIES = ("energy", "grid", "metering")
+
+_SLUG_YEAR = re.compile(r"(?<!\d)20\d\d(?!\d)")
+
+
+def _without_year(slug: str) -> str:
+    """A slug without the year in it, to tell "profil_energie_2027" is
+    "profil_energie" (or "profil_2026_energie") a year on."""
+    return re.sub(r"_+", "_", _SLUG_YEAR.sub("", slug)).strip("_")
+
+
 def _fee_unit(raw: str | None) -> str:
     """Display unit of a flat fee; CHF/month when the file names none."""
     if not raw:
@@ -85,15 +98,51 @@ class _SlugBook:
     slug keeps it plain (so ids created by earlier versions stay as they
     are); a later name landing on a taken slug gets a short hash of its
     full name appended. Names arriving in one batch are claimed in sorted
-    order, so the outcome does not depend on the order within the file."""
+    order, so the outcome does not depend on the order within the file.
 
-    def __init__(self) -> None:
+    Some operators write the year into the product name, which makes "Profil
+    Energie 2026" a new product "Profil Energie 2027" every January: a new
+    entity each year and a dead one left behind. `registered` holds the
+    slugs the entry's entities already have, with the time each was
+    created. A name whose slug differs from a registered one in the year
+    only, and which no product of today claims, is that product a year on
+    and takes over its slug, so the entity, its id and its history go on.
+    Where an earlier version has already made the new entity, the older one
+    is the one that goes on and the newer is listed in `superseded`, for
+    the caller to remove. A slug handed out since the start belongs to an
+    entity that is loaded and is never taken over: what appears at midnight
+    is a new entity until the next start."""
+
+    def __init__(self, registered: dict[str, dict[str, datetime]] | None = None) -> None:
         self._slugs: dict[tuple[str, str], str] = {}
         self._taken: set[tuple[str, str]] = set()
+        self._registered = registered or {}
+        self.superseded: list[tuple[str, str]] = []
+
+    def _a_year_ago(self, category: str, slug: str, own: set[str]) -> str | None:
+        """The registered slug of the product `slug` was before the year in
+        its name changed, if it is to go on in its place."""
+        registered = self._registered.get(category, {})
+        earlier = [
+            other
+            for other in registered
+            if other != slug
+            and other not in own
+            and (category, other) not in self._taken
+            and _without_year(other) == _without_year(slug)
+            and (slug not in registered or registered[other] < registered[slug])
+        ]
+        return max(earlier, key=lambda other: registered[other]) if earlier else None
 
     def claim(self, category: str, names: list[str]) -> None:
+        own = {slugify(name) for name in names}
         for name in sorted(n for n in names if (category, n) not in self._slugs):
             slug = slugify(name)
+            earlier = self._a_year_ago(category, slug, own)
+            if earlier is not None and (category, slug) not in self._taken:
+                if slug in self._registered.get(category, {}):
+                    self.superseded.append((category, slug))
+                slug = earlier
             if (category, slug) in self._taken:
                 slug = f"{slug}_{hashlib.sha1(name.encode('utf-8')).hexdigest()[:6]}"
             self._taken.add((category, slug))
@@ -138,14 +187,35 @@ async def async_setup_entry(
     # missing a product is no proof it is gone for good, and removing the
     # entity would throw away the user's renames, areas and customizations.
     known: set[tuple[str, ...] | str] = set()
-    slugs = _SlugBook()
+    registry = er.async_get(hass)
+    registered: dict[str, dict[str, datetime]] = {}
+    for registry_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        for category in _YEARLY_CATEGORIES:
+            head = f"{entry.entry_id}_{category}_"
+            if registry_entry.domain == "sensor" and registry_entry.unique_id.startswith(head):
+                registered.setdefault(category, {})[registry_entry.unique_id[len(head) :]] = registry_entry.created_at
+    slugs = _SlugBook(registered)
+    first = True
+
+    def _remove(unique_id: str) -> None:
+        if entity_id := registry.async_get_entity_id("sensor", DOMAIN, unique_id):
+            registry.async_remove(entity_id)
 
     @callback
     def _async_add_dynamic_entities() -> None:
+        nonlocal first
         data = coordinator.data or {}
         new: list[SensorEntity] = []
         for category in ("energy", "grid"):
             slugs.claim(category, list(data.get(category, {})))
+            if first:
+                # At the start only, while none of these is loaded: the
+                # high and low rate sensors of a product that has one rate
+                # now (they would stay unavailable for good).
+                for name, d in data.get(category, {}).items():
+                    if d.get("high_rp_kwh") is None:
+                        for suffix in ("high", "low"):
+                            _remove(f"{entry.entry_id}_{category}_{slugs.get(category, name)}_{suffix}")
             selected = entry.data.get(CONF_ENERGY_PRODUCT if category == "energy" else CONF_GRID_PRODUCT)
             for name, d in data.get(category, {}).items():
                 if d.get("dynamic") and name != selected:
@@ -178,6 +248,13 @@ async def async_setup_entry(
             new.append(ElcomPriceExtremeSensor(hass, coordinator, entry, prefix, lowest=True))
             new.append(ElcomPriceExtremeSensor(hass, coordinator, entry, prefix, lowest=False))
         slugs.claim("metering", list(data.get("metering", {})))
+        # The entity an earlier version made for a product that only has
+        # another year in its name: the one from before goes on (see _SlugBook).
+        for category, slug in slugs.superseded:
+            for suffix in ("", "_high", "_low", "_base_fee"):
+                _remove(f"{entry.entry_id}_{category}_{slug}{suffix}")
+        slugs.superseded.clear()
+        first = False
         for name in data.get("metering", {}):
             if ("metering", name) not in known:
                 known.add(("metering", name))
@@ -915,6 +992,18 @@ class ElcomPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEnt
     def _key(self) -> str:
         return "high_rp_kwh" if self._level == "high" else "low_rp_kwh"
 
+    def _rates(self, c: dict[str, Any]) -> tuple[float, float] | None:
+        """The energy and the grid rate of this level. A product with one
+        rate has that rate at both levels (high and low tariff for energy
+        with one grid price is a common pair). None when neither product
+        has two rates, and for a dynamic product, which has no fixed ones."""
+        energy, grid = c["energy"], c["grid"]
+        if energy.get("dynamic") or grid.get("dynamic"):
+            return None
+        if energy.get(self._key()) is None and grid.get(self._key()) is None:
+            return None
+        return _level_rp(energy, self._key()), _level_rp(grid, self._key())
+
     @property
     def available(self) -> bool:
         return super().available and self._components() is not None
@@ -922,23 +1011,19 @@ class ElcomPriceLevelSensor(CoordinatorEntity[ElcomTariffCoordinator], SensorEnt
     @property
     def native_value(self) -> float | None:
         c = self._components()
-        if not c:
+        rates = self._rates(c) if c else None
+        if not c or rates is None:
             return None
-        energy_rp = c["energy"].get(self._key())
-        grid_rp = c["grid"].get(self._key())
-        if energy_rp is None or grid_rp is None:
-            return None
+        energy_rp, grid_rp = rates
         return self._levies().total_chf(energy_rp, grid_rp, c["municipality"]["rp_kwh"] or 0, level_key=self._key())
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         c = self._components()
-        if not c:
+        rates = self._rates(c) if c else None
+        if not c or rates is None:
             return {}
-        energy_rp = c["energy"].get(self._key())
-        grid_rp = c["grid"].get(self._key())
-        if energy_rp is None or grid_rp is None:
-            return {}
+        energy_rp, grid_rp = rates
         levies = self._levies()
         breakdown = levies.breakdown(energy_rp, grid_rp, c["municipality"]["rp_kwh"] or 0, level_key=self._key())
         return _calculation_attributes(

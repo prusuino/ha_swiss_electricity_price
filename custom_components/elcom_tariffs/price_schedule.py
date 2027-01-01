@@ -45,6 +45,12 @@ PriceAt = Callable[[datetime], tuple[float | None, str | None]]
 # change that has not come within this horizon never comes: flat tariff.
 _CHANGE_HORIZON = timedelta(days=400)
 
+# A dynamic price is known as far as it is published, a day ahead as a
+# rule. Past the last published quarter-hour nothing more can change but
+# the operator's standard tariff taking its place, which is decided the
+# evening before: two days cover it.
+_PAST_PUBLISHED = timedelta(days=2)
+
 
 def municipal_rate(data: dict[str, Any], municipality: str) -> Callable[[datetime], float]:
     """The municipal levy (Rp/kWh) on the entry's price as a function of
@@ -303,12 +309,33 @@ def next_change(value_at: Callable[[datetime], object], products: list[dict[str,
     without stepping through every minute."""
     current = value_at(now)
     t = now
-    limit = now + _CHANGE_HORIZON
+    limit = _search_limit(products, now)
     while t < limit:
         t = next_switch_time(products, t)
         if value_at(t) != current:
             return t
     return None
+
+
+def _search_limit(products: list[dict[str, Any]], now: datetime) -> datetime:
+    """How far next_change looks ahead. With a dynamic product the moments
+    to look at are the quarters of an hour, 38 400 of them in 400 days:
+    without a price from now on (the operator does not answer) none of
+    them is a change, and going through them all held Home Assistant up
+    for many seconds at every update. The search ends two days after the
+    last published price instead."""
+    published: list[datetime] = []
+    dynamic = False
+    for product in products:
+        for candidate in (product, (product.get("following") or {}).get("product") or {}):
+            if candidate.get("dynamic_active"):
+                dynamic = True
+                slots = candidate.get("slots") or []
+                if slots:
+                    published.append(slots[-1]["end"])
+    if not dynamic:
+        return now + _CHANGE_HORIZON
+    return max([now, *published]) + _PAST_PUBLISHED
 
 
 def schedule_attributes(price_at: PriceAt, products: list[dict[str, Any]], now: datetime) -> dict[str, Any]:

@@ -11,7 +11,6 @@ from .const import (
     CONF_ENERGY_PRODUCT,
     CONF_GRID_PRODUCT,
     CONF_MANUAL_HIGH_RP,
-    CONF_MUNICIPALITY,
     CONF_NATIONAL_LEVIES_RP,
     CONF_MUNICIPAL_LEVY_VAT_EXEMPT_RP,
     CONF_VAT_EXEMPT_LEVIES_RP,
@@ -30,11 +29,9 @@ PARALLEL_UPDATES = 1
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    has_location = (
-        entry.data.get(CONF_MUNICIPALITY)
-        and entry.data.get(CONF_ENERGY_PRODUCT)
-        and entry.data.get(CONF_GRID_PRODUCT)
-    )
+    # The municipality may be empty (a file without a municipality section,
+    # or a municipality that is not listed): the price is there all the same.
+    has_location = entry.data.get(CONF_ENERGY_PRODUCT) and entry.data.get(CONF_GRID_PRODUCT)
     is_manual = CONF_MANUAL_HIGH_RP in entry.data
     if has_location or is_manual:
         prefix = entity_id_prefix(entry)
@@ -44,7 +41,8 @@ async def async_setup_entry(
             VatExemptLeviesNumber(hass, entry, prefix),
         ]
         if has_location:
-            # a manually entered tariff has no municipal levy to split
+            # a manually entered tariff has no municipal levy to split; an
+            # entry without a municipality may have one published as a product
             numbers.append(MunicipalLevyVatExemptNumber(hass, entry, prefix))
         async_add_entities(numbers)
 

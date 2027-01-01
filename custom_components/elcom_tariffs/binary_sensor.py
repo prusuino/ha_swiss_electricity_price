@@ -9,7 +9,8 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -32,8 +33,31 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
             async_add_entities([ElcomHighTariffBinarySensor(hass, coordinator, entry, prefix, None)])
         return
     product = entry.data.get(CONF_ENERGY_PRODUCT)
-    if product and data.get("energy", {}).get(product, {}).get("high_rp_kwh") is not None:
-        async_add_entities([ElcomHighTariffBinarySensor(hass, coordinator, entry, prefix, product)])
+    if not product:
+        return
+    if (now := data.get("energy", {}).get(product)) and not _has_levels(now):
+        # One rate now: the sensor of the years with two would stay
+        # unavailable for good.
+        registry = er.async_get(hass)
+        if entity_id := registry.async_get_entity_id("binary_sensor", DOMAIN, f"{entry.entry_id}_high_tariff"):
+            registry.async_remove(entity_id)
+    added = False
+
+    @callback
+    def _async_follow_tariff() -> None:
+        """The tariff may get its second rate with a new year: the sensor
+        is added then, without a reload."""
+        nonlocal added
+        if not added and _has_levels((coordinator.data or {}).get("energy", {}).get(product) or {}):
+            added = True
+            async_add_entities([ElcomHighTariffBinarySensor(hass, coordinator, entry, prefix, product)])
+
+    _async_follow_tariff()
+    entry.async_on_unload(coordinator.async_add_listener(_async_follow_tariff))
+
+
+def _has_levels(product: dict[str, Any]) -> bool:
+    return product.get("high_rp_kwh") is not None and product.get("low_rp_kwh") is not None
 
 
 class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], BinarySensorEntity):
@@ -68,7 +92,9 @@ class ElcomHighTariffBinarySensor(CoordinatorEntity[ElcomTariffCoordinator], Bin
 
     @property
     def available(self) -> bool:
-        return super().available and bool(self._data())
+        # Not while the tariff has one rate (it may lose the second with
+        # a new year): "off" would say low tariff.
+        return super().available and _has_levels(self._data())
 
     @property
     def is_on(self) -> bool | None:

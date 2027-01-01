@@ -168,10 +168,25 @@ async def test_the_reference_prices_do_not_follow_the_clock(hass: HomeAssistant,
     assert value_of(hass, PRICE_LOW) == 0.18377
 
 
-async def test_a_flat_grid_product_leaves_the_reference_prices_unknown(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+async def test_one_grid_rate_serves_for_the_high_and_the_low_reference_price(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
     await setup_entry(hass, automatic_entry({CONF_GRID_PRODUCT: "Basic Netz"}))
     # 12 + 8 + 0.5 + 1.5 = 22 Rp, x 1.081 = 23.782 Rp
     assert value_of(hass, PRICE) == 0.23782
+    assert value_of(hass, PRICE_HIGH) == 0.23782
+    # 9 + 8 + 0.5 + 1.5 = 19 Rp, x 1.081 = 20.539 Rp
+    assert value_of(hass, PRICE_LOW) == 0.20539
+    assert state_of(hass, PRICE_LOW).attributes["energy_rp_kwh"] == 9.0 and state_of(hass, PRICE_LOW).attributes["grid_rp_kwh"] == 8.0
+
+
+async def test_one_energy_rate_serves_for_both_reference_prices_too(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie"}))
+    # high 14 + 10 + 0.5 + 1.5 = 26 Rp, low 14 + 6 + 0.5 + 1.5 = 22 Rp, x 1.081
+    assert value_of(hass, PRICE_HIGH) == 0.28106
+    assert value_of(hass, PRICE_LOW) == 0.23782
+
+
+async def test_one_rate_for_both_leaves_the_reference_prices_unknown(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie", CONF_GRID_PRODUCT: "Basic Netz"}))
     assert state_of(hass, PRICE_HIGH).state == STATE_UNKNOWN
     assert state_of(hass, PRICE_LOW).state == STATE_UNKNOWN
     assert "calculation" not in state_of(hass, PRICE_HIGH).attributes

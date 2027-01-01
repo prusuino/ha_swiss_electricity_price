@@ -6,6 +6,7 @@ notification about next year's tariffs."""
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -24,7 +25,7 @@ from custom_components.elcom_tariffs.const import (
     CONF_URL_IS_MANUAL,
     DOMAIN,
 )
-from custom_components.elcom_tariffs.coordinator import async_fetch_raw_tariffs, selection_issue_id
+from custom_components.elcom_tariffs.coordinator import async_fetch_raw_tariffs, decode_tariff_file, selection_issue_id
 
 from .common import (
     CANTONAL,
@@ -167,6 +168,9 @@ async def test_the_registration_is_kept_while_the_directory_is_down(hass: HomeAs
         ({"tariffs": [GRID]}, "No energy tariffs found in the operator's tariff data"),
         # an empty file
         ({}, "No energy tariffs found in the operator's tariff data"),
+        # JSON, but a list or a text and no tariff file
+        ([], "Operator tariff data unreadable: not a tariff file"),
+        ("not found", "Operator tariff data unreadable: not a tariff file"),
     ],
 )
 async def test_a_file_nothing_can_be_read_from_is_retried_with_a_clear_reason(
@@ -289,3 +293,20 @@ async def test_nothing_is_announced_without_both_products_in_both_years(hass: Ho
         entry = await setup_entry(hass, automatic_entry(data))
     notify.assert_not_called()
     assert CONF_NEXT_PERIOD_NOTIFIED not in entry.data
+
+
+async def test_json_that_is_no_tariff_file_leaves_the_prices_as_last_read(hass: HomeAssistant, wednesday_morning, operator_host, caplog) -> None:
+    entry = await setup_entry(hass, automatic_entry())
+    operator_host.files[TARIFF_URL] = []
+    await refresh(hass, entry)
+    assert value_of(hass, PRICE) == 0.25944
+    assert "not a tariff file; using the tariff file as last read" in caplog.text
+    assert "Unexpected error" not in caplog.text
+    # asked again soon, not in a day
+    assert entry.runtime_data.update_interval < timedelta(hours=1)
+
+
+def test_a_file_that_is_json_but_no_object_is_refused():
+    for body in (b"[]", b'"not found"', b"null", b"42"):
+        with pytest.raises(ValueError, match="not a tariff file"):
+            decode_tariff_file(body)

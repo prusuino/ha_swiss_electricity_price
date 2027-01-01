@@ -100,3 +100,15 @@ async def test_a_manual_tariff_has_no_municipal_levy_to_split(hass: HomeAssistan
     await setup_entry(hass, manual_entry())
     assert hass.states.get(f"number.{MANUAL_PREFIX}_vat_exempt_levies") is not None
     assert hass.states.get(f"number.{MANUAL_PREFIX}_municipal_levy_vat_exempt") is None
+
+
+async def test_an_entry_without_a_municipality_has_its_numbers(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    from custom_components.elcom_tariffs.const import CONF_MUNICIPALITY
+
+    await setup_entry(hass, automatic_entry({CONF_MUNICIPALITY: ""}))
+    # 12 + 10 + 0 + 1.5 = 23.5 Rp, x 1.081 = 25.4035 Rp
+    assert round(value_of(hass, PRICE), 4) == 0.2540
+    assert value_of(hass, NATIONAL) == 1.5 and value_of(hass, VAT) == 8.1 and value_of(hass, EXEMPT) == 0.0
+    await _set(hass, NATIONAL, 2.5)
+    # 12 + 10 + 0 + 2.5 = 24.5 Rp, x 1.081 = 26.4845 Rp
+    assert round(value_of(hass, PRICE), 4) == 0.2648

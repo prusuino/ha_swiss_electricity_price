@@ -10,8 +10,9 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 import pytest
-from homeassistant.const import STATE_UNKNOWN
+from homeassistant.const import STATE_OFF, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
 
 from custom_components.elcom_tariffs.const import (
@@ -24,7 +25,8 @@ from custom_components.elcom_tariffs.const import (
 from custom_components.elcom_tariffs.coordinator import current_rate, next_switch_time, shared_issue_id
 from custom_components.elcom_tariffs.dynamic_prices import dynamic_url, parse_slots
 from custom_components.elcom_tariffs.levies import national_levies_of
-from custom_components.elcom_tariffs.price_schedule import hour_mean
+from custom_components.elcom_tariffs.levies import Levies
+from custom_components.elcom_tariffs.price_schedule import combined_price_at, hour_mean, next_change, schedule_attributes
 from custom_components.elcom_tariffs.tariff_period import next_selection_change, select_current_tariffs
 
 from .common import (
@@ -34,6 +36,7 @@ from .common import (
     FEES_2027,
     GRID_TWO_RATES,
     GRID_TWO_RATES_2027,
+    GREEN,
     MANUAL_PREFIX,
     METERING,
     PREFIX,
@@ -335,3 +338,117 @@ def test_the_hour_that_comes_twice_in_autumn():
     mean = hour_mean(lambda when: current_rate(product, when))
     assert mean(first.replace(minute=0))[0] == 2.0
     assert mean(second)[0] == 3.0
+
+
+HIGH_TARIFF = f"binary_sensor.{PREFIX}_high_tariff"
+CALENDAR = f"calendar.{PREFIX}_tariff"
+GREEN_RATE = f"sensor.{PREFIX}_energy_green_energie"
+GREEN_HIGH = f"sensor.{PREFIX}_energy_green_energie_high"
+METER = f"sensor.{PREFIX}_metering_messung_standard"
+ONE_RATE_2027 = next_year(ENERGY, {"energy": [{"from": "00:00", "to": "00:00", "price": 0.11}], "base": {}})
+GREEN_TWO_RATES_2027 = next_year(GREEN, {"energy": ENERGY_2027["prices"]["energy"], "base": {}})
+GREEN_NAMED_2027 = next_year({**GREEN, "tariffName": "Green Energie 2027"}, {"energy": [{"from": "00:00", "to": "00:00", "price": 0.15}], "base": {}})
+METERING_NAMED_2027 = next_year({**METERING, "tariffName": "Messung Standard 2027"}, {"base": {"price": 4.0, "priceUnit": "CHF/M"}})
+
+
+async def test_a_tariff_that_loses_its_second_rate_with_the_year(hass: HomeAssistant, new_years_eve, operator_host) -> None:
+    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, ONE_RATE_2027, GRID_TWO_RATES_2027, FEES_2027)
+    entry = await setup_entry(hass, automatic_entry())
+    assert state_of(hass, HIGH_TARIFF).state == STATE_OFF  # low tariff at 22:30
+    registry = er.async_get(hass)
+    assert registry.async_get(CALENDAR) is not None and registry.async_get(f"sensor.{PREFIX}_energy_basic_energie_high") is not None
+
+    await travel(hass, new_years_eve, "2027-01-01 00:00:05+01:00")
+    # no "off", which would say low tariff
+    assert state_of(hass, HIGH_TARIFF).state == STATE_UNAVAILABLE
+    assert state_of(hass, CALENDAR).state == STATE_UNAVAILABLE
+    assert state_of(hass, f"sensor.{PREFIX}_tariff_level").state == "Flat tariff"
+
+    # after the next start nothing of the two rates is left behind
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    for entity_id in (HIGH_TARIFF, CALENDAR, f"sensor.{PREFIX}_energy_basic_energie_high", f"sensor.{PREFIX}_energy_basic_energie_low"):
+        assert registry.async_get(entity_id) is None, entity_id
+    assert value_of(hass, f"sensor.{PREFIX}_energy_basic_energie") == 0.11
+
+
+async def test_a_tariff_that_gets_a_second_rate_with_the_year(hass: HomeAssistant, new_years_eve, operator_host) -> None:
+    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, GREEN_TWO_RATES_2027, GRID_TWO_RATES_2027, FEES_2027)
+    await setup_entry(hass, automatic_entry({CONF_ENERGY_PRODUCT: "Green Energie"}))
+    registry = er.async_get(hass)
+    assert registry.async_get(HIGH_TARIFF) is None and registry.async_get(CALENDAR) is None
+
+    await travel(hass, new_years_eve, "2027-01-01 00:00:05+01:00")
+    assert state_of(hass, HIGH_TARIFF).state == STATE_OFF
+    assert state_of(hass, CALENDAR).state == "on"
+    assert value_of(hass, GREEN_HIGH) == 0.13
+
+
+async def test_a_product_with_the_new_year_in_its_name_keeps_its_entity(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    """Not the entry's own products, which are followed anyway, but the others of the file."""
+    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026)
+    entry = await setup_entry(hass, automatic_entry())
+    assert value_of(hass, GREEN_RATE) == 0.14 and value_of(hass, METER) == 3.5
+    registry = er.async_get(hass)
+    unique_id = registry.async_get(GREEN_RATE).unique_id
+
+    operator_host.files[TARIFF_URL] = sample_file(ENERGY_2027, GRID_TWO_RATES_2027, FEES_2027, GREEN_NAMED_2027, METERING_NAMED_2027)
+    wednesday_morning.move_to("2027-01-04 10:00:00+01:00")
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert value_of(hass, GREEN_RATE) == 0.15 and value_of(hass, METER) == 4.0
+    assert registry.async_get(GREEN_RATE).unique_id == unique_id
+    assert "Green Energie 2027" in state_of(hass, GREEN_RATE).name
+    assert registry.async_get(GREEN_RATE + "_2027") is None and registry.async_get(METER + "_2027") is None
+    assert value_of(hass, PRICE) == DAY_2027
+
+
+async def test_the_entity_made_at_midnight_gives_way_to_the_one_from_before(hass: HomeAssistant, new_years_eve, operator_host) -> None:
+    """At midnight the product of the new name is a new entity, as the old one is still loaded; from the next start on the old one goes on."""
+    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, *TARIFFS_2027, GREEN_NAMED_2027)
+    entry = await setup_entry(hass, automatic_entry())
+    await travel(hass, new_years_eve, "2027-01-01 00:00:05+01:00")
+    assert state_of(hass, GREEN_RATE).state == STATE_UNAVAILABLE
+    assert value_of(hass, GREEN_RATE + "_2027") == 0.15
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert er.async_get(hass).async_get(GREEN_RATE + "_2027") is None
+    assert value_of(hass, GREEN_RATE) == 0.15
+
+
+async def test_two_products_that_differ_in_the_year_only_stay_two(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    operator_host.files[TARIFF_URL] = sample_file(*TARIFFS_2026, {**GREEN, "tariffName": "Green Energie 2027", "prices": {"energy": [{"from": "00:00", "to": "00:00", "price": 0.15}], "base": {}}})
+    entry = await setup_entry(hass, automatic_entry())
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert value_of(hass, GREEN_RATE) == 0.14 and value_of(hass, GREEN_RATE + "_2027") == 0.15
+
+
+def test_without_dynamic_prices_the_search_for_the_next_change_ends_soon():
+    """The operator does not answer and the last published price is past: 400 days by the quarter held Home Assistant up."""
+    now = datetime(2027, 1, 1, 10, 7, tzinfo=ZURICH)
+    flat = {"windows": [{"from": "00:00", "to": "00:00", "from_min": 0, "to_min": 0, "weekdays": None, "months": None, "rp_kwh": 12.0, "level": "flat"}]}
+    asked = 0
+
+    def counted(price_at):
+        def at(when):
+            nonlocal asked
+            asked += 1
+            return price_at(when)
+
+        return at
+
+    for slots in ([], [{"start": now - timedelta(hours=3), "end": now - timedelta(hours=2), "rp_kwh": 9.0}]):
+        grid = {"dynamic": True, "dynamic_active": True, "slots": slots, "windows": []}
+        price_at = counted(combined_price_at(flat, grid, lambda _when: 0.5, Levies(1.5, 8.1, 0.0)))
+        assert next_change(price_at, [flat, grid], now) is None
+        attributes = schedule_attributes(price_at, [flat, grid], now)
+        assert attributes["next_change"] is None and len(attributes["raw_today"]) == len(slots) * 4
+    assert asked < 2000
+    # with prices, the change is found as before
+    grid = {"dynamic": True, "dynamic_active": True, "windows": [], "slots": [
+        {"start": now.replace(minute=0), "end": now.replace(minute=15), "rp_kwh": 9.0},
+        {"start": now.replace(minute=15), "end": now.replace(minute=30), "rp_kwh": 9.5},
+    ]}
+    assert next_change(combined_price_at(flat, grid, lambda _when: 0.5, Levies(1.5, 8.1, 0.0)), [flat, grid], now) == now.replace(minute=15)

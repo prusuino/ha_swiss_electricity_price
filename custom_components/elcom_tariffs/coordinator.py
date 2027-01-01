@@ -404,6 +404,9 @@ def decode_tariff_file(body: bytes) -> dict[str, Any]:
         text = body.decode("cp1252", errors="replace")
     documents = _json_documents(text)
     data: dict[str, Any] = documents[0]
+    if not isinstance(data, dict):
+        # A list, a text or a number: JSON, but not a tariff file.
+        raise ValueError("the address returns JSON that is not a tariff file")
     if len(documents) > 1:
         # IWB (12/2026) writes next year's file and this year's one after
         # the other into one file, each a complete document of its own.
@@ -844,6 +847,8 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             # text, so a 403 (bot protection) reads differently from a
             # timeout or a DNS failure in the log.
             raise UpdateFailed(f"Operator tariff data unreachable: {err}") from err
+        if not isinstance(raw, dict):
+            raise UpdateFailed("Operator tariff data unreadable: not a tariff file")
         json_url, raw = await self._async_prefer_file_of_today(registered_url, json_url, raw)
         raw = await self._async_add_next_year(registered_url, json_url, raw)
 
