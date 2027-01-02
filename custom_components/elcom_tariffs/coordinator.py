@@ -412,6 +412,58 @@ def _price_level(all_prices: list[float], price: float) -> str:
     return "medium"
 
 
+def _in_chf(prices: list[float]) -> list[float]:
+    """The prices of a product that has values above 3, all in CHF/kWh.
+    Those above 3 are Rp/kWh. Each of the others is read the way that
+    brings it closer to them: one operator entered a single window in Rp
+    and the rest in CHF (0.1644 next to 10.62), another a whole product
+    in Rp with rates on both sides of 3 (2.85 and 3.15)."""
+    certain = sorted(p for p in prices if p > 3)
+    reference = certain[len(certain) // 2]
+
+    def distance(rappen: float) -> float:
+        return max(rappen, reference) / min(rappen, reference)
+
+    return [
+        round(p / 100, 6) if p > 3 or (p > 0 and distance(p) <= distance(p * 100)) else p
+        for p in prices
+    ]
+
+
+def _windows_in_use(raw_windows: list[dict[str, Any]], language: str) -> list[dict[str, Any]]:
+    """The windows of a product that apply at some moment of the year, in
+    their order. Where several cover a moment the first one applies (see
+    _current_window); one that earlier windows cover entirely never does,
+    and is left out. All of them when none would be left."""
+    if len(raw_windows) < 2:
+        return raw_windows
+    parsed = [
+        (
+            _parse_hhmm(w["from"]),
+            _MINUTES_PER_DAY if _parse_hhmm(w["to"]) == _MINUTES_PER_DAY - 1 else _parse_hhmm(w["to"]),
+            normalize_weekdays(w.get("weekdays"), language),
+            normalize_months(w.get("months")),
+        )
+        for w in raw_windows
+    ]
+    # The first window can only change where a window starts or ends.
+    minutes = sorted({0} | {edge % _MINUTES_PER_DAY for start, end, _weekdays, _months in parsed for edge in (start, end)})
+    months: list[str | None] = [*MONTH_ABBR] if any(own for *_rest, own in parsed) else [None]
+    used: set[int] = set()
+    for month in months:
+        for weekday in WEEKDAY_ABBR:
+            for minute in minutes:
+                for index, (start, end, weekdays, own) in enumerate(parsed):
+                    if weekdays and weekday not in weekdays:
+                        continue
+                    if own and month not in own:
+                        continue
+                    if _time_in_window(minute, start, end):
+                        used.add(index)
+                        break
+    return [w for index, w in enumerate(raw_windows) if index in used] or raw_windows
+
+
 def _power_windows(raw: Any, language: str) -> list[dict[str, Any]]:
     """The power price windows of a grid product (`prices.power`), those
     with a number as price; a single record is read as one window."""
@@ -1567,12 +1619,16 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         # The format wants CHF/kWh; a few operators enter Rp/kWh (a
         # municipal utility publishing 15.9 "CHF/kWh" was found in the
         # 11/2026 survey). No Swiss tariff exceeds 3 CHF/kWh, so a value
-        # above that is read as Rp: each window on its own, as one operator
-        # entered a single window of a product in Rp and the rest in CHF.
+        # above that is read as Rp; see _in_chf for the other values of
+        # such a product.
         if prices and max(prices) > 3:
             _LOGGER.warning("%s: prices above 3 CHF/kWh in the operator's file, reading them as Rp/kWh", t.get("tariffName"))
-            raw_windows = [{**w, "price": round(w["price"] / 100, 6)} if w["price"] > 3 else w for w in raw_windows]
-            prices = [w["price"] for w in raw_windows]
+            raw_windows = [{**w, "price": price} for w, price in zip(raw_windows, _in_chf(prices))]
+        # Windows that never apply (an operator lists the national levies,
+        # or the single rate it also offers, as further windows of the
+        # whole day) are no high or low tariff.
+        raw_windows = _windows_in_use(raw_windows, language)
+        prices = [w["price"] for w in raw_windows]
         months = [normalize_months(w.get("months")) for w in raw_windows]
 
         def in_month(abbr: str) -> set[float]:

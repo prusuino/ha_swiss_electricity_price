@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.23.1 — 2027-01-02
+
+After the reports of the first days of the year, the 2027 file of every operator that publishes one (381 files) was read with the integration and checked for prices and levels that cannot be right.
+
+- **Fixed: a product entered in Rp with rates on both sides of 3 was read wrong since 1.23.0.** With each window read on its own, 2.85 next to 3.15 became 285 Rp/kWh (one operator's medium-voltage tariff). A value of 3 or less in a product that has values above 3 is now read the way that brings it closer to those: 0.1644 next to 10.62 is CHF, 2.85 next to 3.15 is Rp.
+- **Fixed: windows that never apply counted as high or low tariff.** Some operators list further windows of the whole day after the ones that cover it: the national levies (0.19, 0.17 Rp/kWh), or the single rate they also offer. The price was right, as the first window that covers a moment applies, but the low-tariff reference price showed 0.17 Rp/kWh, the level was measured against it, and the schedule listed them. Such windows are now left out. This concerns products of about a dozen operators.
+
 ## 1.23.0 — 2027-01-02
 
 - **Fixed: a product with one price entered in Rp and the others in CHF was read 100 times too low** (#16, reported by @dobunzli). The format wants CHF/kWh; where a file has prices above 3, they are read as Rp/kWh. That was decided for the product as a whole, so one such window made the others a hundredth of their price: in one operator's 2027 file the grid tariff was 11 to 18 Rp/kWh too low in the evening, at night and at weekends, and the tariff level was wrong. Each window is now read on its own.

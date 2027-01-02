@@ -293,3 +293,36 @@ def test_power_price_of_a_grid_product():
     assert [(w["months"], w["chf_kw"]) for w in two["power_schedule"]] == [(["Jan"], 8.88), (["Jul"], 6)]
     for nothing in (None, [], [{"price": None}], {"price": 0, "priceUnit": "CHF/kW/M"}, "x"):
         assert product(nothing)["power_price_chf_kw"] == 0
+
+
+def test_a_product_in_rappen_with_rates_on_both_sides_of_three():
+    windows = [
+        {"weekdays": ["Mo", "Tu", "We", "Th", "Fr"], "from": "07:00", "to": "20:00", "price": 3.15},
+        {"from": "00:00", "to": "00:00", "price": 2.85},
+    ]
+    parsed = ElcomTariffCoordinator._parse_time_tariff({**ENERGY, "prices": {"energy": windows, "base": {}}})
+    assert [w["rp_kwh"] for w in parsed["windows"]] == [3.15, 2.85]
+
+
+def test_windows_that_never_apply_are_no_tariff_level():
+    """The national levies listed as further windows of the whole day."""
+    every_day = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+    winter, summer = ["Jan", "Feb", "Mar", "Oct", "Nov", "Dec"], ["Apr", "May", "Jun", "Jul", "Aug", "Sep"]
+    windows = [
+        {"months": winter, "weekdays": every_day, "from": "00:00", "to": "23:59", "price": 0.0965},
+        {"months": summer, "weekdays": every_day, "from": "00:00", "to": "23:59", "price": 0.0725},
+        {"months": winter + summer, "weekdays": every_day, "from": "00:00", "to": "23:59", "price": 0.0019},
+        {"months": winter + summer, "weekdays": every_day, "from": "00:00", "to": "23:59", "price": 0.0017},
+    ]
+    parsed = ElcomTariffCoordinator._parse_time_tariff({**GRID, "prices": {"energy": windows, "base": {}}})
+    assert [w["rp_kwh"] for w in parsed["windows"]] == [9.65, 7.25]
+    assert (parsed["high_rp_kwh"], parsed["low_rp_kwh"]) == (9.65, 7.25)
+    assert len(parsed["schedule"]) == 2
+    # A window that applies at some time stays, whatever its place.
+    partly = [
+        {"weekdays": ["Mo", "Tu", "We", "Th", "Fr"], "from": "07:00", "to": "20:00", "price": 0.14},
+        {"from": "00:00", "to": "00:00", "price": 0.12},
+        {"weekdays": ["Sa"], "from": "07:00", "to": "13:00", "price": 0.14},
+    ]
+    parsed = ElcomTariffCoordinator._parse_time_tariff({**ENERGY, "prices": {"energy": partly, "base": {}}})
+    assert [w["rp_kwh"] for w in parsed["windows"]] == [14.0, 12.0]
