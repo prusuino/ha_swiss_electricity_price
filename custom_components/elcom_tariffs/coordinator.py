@@ -76,7 +76,13 @@ from .const import (
     OPERATOR_REQUEST_HEADERS,
     UPDATE_INTERVAL_HOURS,
 )
-from .directory import async_fetch_operator_url, async_other_tariff_urls, async_resolve_tariff_url
+from .directory import (
+    async_fetch_grid_working_prices,
+    async_fetch_operator_url,
+    async_other_tariff_urls,
+    async_resolve_tariff_url,
+    grid_contains_levies,
+)
 from .dynamic_prices import (
     COMPONENTS,
     LEVEL_DYNAMIC,
@@ -234,6 +240,23 @@ def percent_issue_id(entry: ConfigEntry) -> str:
     chosen municipality as a percentage only (see
     _async_check_percent_levy)."""
     return f"municipal_levy_percent_{entry.entry_id}"
+
+
+def national_levies_issue_id(entry: ConfigEntry) -> str:
+    """Repair-issue id raised when the entry's national levies contradict
+    what the operator reported to ElCom (see async_check_national_levies)."""
+    return f"national_levies_{entry.entry_id}"
+
+
+# No energy or grid rate of a Swiss tariff comes near this; the files that
+# exceed it have one rate ten times its neighbours (a slipped decimal point).
+IMPLAUSIBLE_RP_KWH = 60.0
+
+
+def implausible_issue_id(entry: ConfigEntry) -> str:
+    """Repair-issue id raised when a rate of the entry's energy or grid
+    product is implausibly high in the file (see _async_check_plausible)."""
+    return f"price_implausible_{entry.entry_id}"
 
 
 def shared_issue_id(entry: ConfigEntry) -> str:
@@ -666,6 +689,9 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         self._ahead: list[dict[str, Any]] = []
         # What has been logged about the file, so that it is said once.
         self._selection_logged = "current"
+        # Whether the file's grid prices contain the national levies, from
+        # the comparison with ElCom at the start; None when it tells nothing.
+        self._levies_in_grid: bool | None = None
         self._unreadable_logged: list[str] = []
         self._unsub_dynamic_timer: CALLBACK_TYPE | None = None
 
@@ -1137,6 +1163,7 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             self._async_check_municipal_levy(data)
             self._async_check_percent_levy(data)
             self._async_check_shared_address(data)
+            self._async_check_plausible(data)
             self._async_notify_next_period(data)
         except _MALFORMED as err:
             raise UpdateFailed(
@@ -1198,6 +1225,38 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         )
 
     @callback
+    def _async_check_plausible(self, data: dict[str, Any]) -> None:
+        """Raise (or withdraw) the notice that a rate of the entry's energy
+        or grid product is implausibly high in the operator's file. The
+        rate is shown as the file has it: which figure the operator meant
+        is not for the integration to decide."""
+        entry = self.config_entry
+        found = [
+            (entry.data[key], max(rates))
+            for key, group in ((CONF_ENERGY_PRODUCT, "energy"), (CONF_GRID_PRODUCT, "grid"))
+            if (product := data[group].get(entry.data.get(key) or ""))
+            and not product.get("dynamic")
+            and (rates := [window["rp_kwh"] for window in product.get("windows") or []])
+            and max(rates) > IMPLAUSIBLE_RP_KWH
+        ]
+        if not found:
+            ir.async_delete_issue(self.hass, DOMAIN, implausible_issue_id(entry))
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            implausible_issue_id(entry),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="price_implausible",
+            translation_placeholders={
+                "operator": entry.data[CONF_OPERATOR_NAME],
+                "rates": ", ".join(f"{name}: {rate:.2f} Rp/kWh" for name, rate in found),
+            },
+        )
+
+    @callback
     def _async_check_selection(self, data: dict[str, Any]) -> None:
         """Raise (or withdraw) the repair issue telling the user that the
         energy/grid product or municipality chosen at setup is no longer in
@@ -1233,6 +1292,65 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             severity=ir.IssueSeverity.WARNING,
             translation_key="selection_missing",
             translation_placeholders={"operator": entry.data[CONF_OPERATOR_NAME], "missing": ", ".join(missing)},
+        )
+
+    async def async_check_national_levies(self) -> None:
+        """Once after the start: compare the file's grid prices with the
+        ones the operator reported to ElCom (which never contain the
+        national levies) and say so where the entry's setting contradicts
+        the outcome. The box at setup was ticked for everybody up to
+        1.23, whatever the operator's file contained. Nothing is changed:
+        the amount is the customer's, who has the bill."""
+        data = self.data
+        operator_id = self.config_entry.data.get(CONF_OPERATOR_ID)
+        if not data or not operator_id or data.get("tariff_selection") != "current":
+            return
+        from .levies import national_levies_of  # levies.py imports from this module
+
+        try:
+            reported = await async_fetch_grid_working_prices(self.hass, operator_id)
+        except Exception as err:  # noqa: BLE001 - a hint only; the entry works without it
+            _LOGGER.debug("No comparison with the prices reported to ElCom: %s", type(err).__name__)
+            return
+        products = {
+            name: [window["rp_kwh"] for window in product.get("windows") or []]
+            for name, product in data.get("grid", {}).items()
+        }
+        self._levies_in_grid = grid_contains_levies(
+            reported, {name: rates for name, rates in products.items() if rates}, national_levies_of(dt_util.now().year)
+        )
+        self.async_note_national_levies()
+
+    @callback
+    def async_note_national_levies(self) -> None:
+        """Raise or withdraw the notice on the national levies, from the
+        comparison of the start and the entry's amount as it is now."""
+        from .levies import national_levies_in, national_levies_of  # levies.py imports from this module
+
+        entry = self.config_entry
+        year = dt_util.now().year
+        official = national_levies_of(year)
+        amount = national_levies_in(entry, year)
+        if self._levies_in_grid is False and amount == 0:
+            key = "national_levies_missing"
+        elif self._levies_in_grid is True and amount >= official - 0.5:
+            key = "national_levies_twice"
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, national_levies_issue_id(entry))
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            national_levies_issue_id(entry),
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=key,
+            translation_placeholders={
+                "operator": entry.data[CONF_OPERATOR_NAME],
+                "levies": f"{official:.2f}",
+                "amount": f"{amount:.2f}",
+            },
         )
 
     @callback

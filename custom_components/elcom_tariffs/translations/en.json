@@ -246,6 +246,18 @@
     "dynamic_address_shared": {
       "title": "{operator}: the prices of {product} cannot be told",
       "description": "The tariff file of {operator} gives the dynamic tariff {product} the same address for its prices as another tariff. The address answers for one of them only, and nothing in the file says which. The prices are therefore no longer read, and the combined price of this entry is unknown rather than possibly that of another tariff. The notice goes away by itself once the operator corrects the file. Until then you can choose another tariff in the entry's Configure dialog."
+    },
+    "national_levies_missing": {
+      "title": "{operator}: the national levies are probably missing from your price",
+      "description": "The grid prices in the tariff file of {operator} are the ones the operator reported to ElCom, and those never contain the national levies (grid surcharge, system services, electricity reserve, solidarity surcharge: {levies} Rp/kWh). This entry adds no national levies, so its price is probably about {levies} Rp/kWh (plus VAT) below your bill. Please compare with a bill. If the bill lists these levies next to the grid price, open the entry's Configure dialog and set the national levies to {levies}. If your price matches the bill, ignore this notice."
+    },
+    "national_levies_twice": {
+      "title": "{operator}: the national levies are probably counted twice",
+      "description": "The grid prices in the tariff file of {operator} are about {levies} Rp/kWh above the ones the operator reported to ElCom, so they already contain the national levies (grid surcharge, system services, electricity reserve, solidarity surcharge). This entry adds {amount} Rp/kWh on top, so its price is probably too high by that amount (plus VAT). Please compare with a bill. If the price is too high, open the entry's Configure dialog and set the national levies to 0. If your price matches the bill, ignore this notice."
+    },
+    "price_implausible": {
+      "title": "{operator}: a rate in the tariff file is implausibly high",
+      "description": "The tariff file of {operator} gives this rate for a product of this entry: {rates}. No energy or grid rate in Switzerland is that high; most likely the decimal point slipped in the operator's file. The integration shows the file's figure as it is, so the price of this entry is too high while that rate applies. Only the operator can correct the file; once it is corrected, this notice goes away by itself."
     }
   },
   "services": {

@@ -246,6 +246,18 @@
     "dynamic_address_shared": {
       "title": "{operator}: die Preise von {product} sind nicht bestimmbar",
       "description": "Die Tarifdatei von {operator} nennt für den dynamischen Tarif {product} dieselbe Preisadresse wie für einen anderen Tarif. Die Adresse liefert nur die Preise von einem der beiden, und die Datei sagt nicht, von welchem. Die Preise werden deshalb nicht mehr gelesen, und der Gesamtpreis dieses Eintrags ist unbekannt statt womöglich der eines anderen Tarifs. Der Hinweis verschwindet von selbst, sobald der Betreiber die Datei korrigiert. Bis dahin lässt sich im Dialog „Konfigurieren“ des Eintrags ein anderer Tarif wählen."
+    },
+    "national_levies_missing": {
+      "title": "{operator}: Die Bundesabgaben fehlen vermutlich in deinem Preis",
+      "description": "Die Netzpreise in der Tarifdatei von {operator} entsprechen denen, die der Betreiber der ElCom gemeldet hat, und diese enthalten die Bundesabgaben nie (Netzzuschlag, Systemdienstleistungen, Stromreserve, solidarisierte Kosten: {levies} Rp/kWh). Dieser Eintrag rechnet keine Bundesabgaben dazu; der Preis liegt deshalb vermutlich rund {levies} Rp/kWh (plus MWST) unter deiner Rechnung. Bitte mit einer Rechnung vergleichen. Führt die Rechnung diese Abgaben neben dem Netzpreis auf, öffne «Konfigurieren» und setze die Bundesabgaben auf {levies}. Stimmt der Preis mit der Rechnung überein, ignoriere diesen Hinweis."
+    },
+    "national_levies_twice": {
+      "title": "{operator}: Die Bundesabgaben sind vermutlich doppelt gezählt",
+      "description": "Die Netzpreise in der Tarifdatei von {operator} liegen rund {levies} Rp/kWh über denen, die der Betreiber der ElCom gemeldet hat; sie enthalten die Bundesabgaben also bereits (Netzzuschlag, Systemdienstleistungen, Stromreserve, solidarisierte Kosten). Dieser Eintrag rechnet zusätzlich {amount} Rp/kWh dazu; der Preis ist deshalb vermutlich um diesen Betrag (plus MWST) zu hoch. Bitte mit einer Rechnung vergleichen. Ist der Preis zu hoch, öffne «Konfigurieren» und setze die Bundesabgaben auf 0. Stimmt der Preis mit der Rechnung überein, ignoriere diesen Hinweis."
+    },
+    "price_implausible": {
+      "title": "{operator}: Ein Preis in der Tarifdatei ist unplausibel hoch",
+      "description": "Die Tarifdatei von {operator} nennt für ein Produkt dieses Eintrags diesen Preis: {rates}. So hoch ist in der Schweiz kein Energie- oder Netzpreis; sehr wahrscheinlich ist in der Datei des Betreibers das Komma verrutscht. Die Integration zeigt die Zahl so, wie sie in der Datei steht; der Preis dieses Eintrags ist deshalb zu hoch, solange dieser Tarif gilt. Korrigieren kann die Datei nur der Betreiber; sobald sie korrigiert ist, verschwindet dieser Hinweis von selbst."
     }
   },
   "services": {

@@ -185,6 +185,7 @@ class OperatorHost:
             patch(FLOW + "async_resolve_tariff_url", self._resolve),
             patch(FLOW + "async_fetch_raw_tariffs", self._fetch),
             patch(COORDINATOR + "async_fetch_operator_url", self._operator_url),
+            patch(COORDINATOR + "async_fetch_grid_working_prices", self._grid_prices),
             patch(COORDINATOR + "async_resolve_tariff_url", self._resolve),
             patch(COORDINATOR + "async_fetch_raw_tariffs", self._fetch),
         ):

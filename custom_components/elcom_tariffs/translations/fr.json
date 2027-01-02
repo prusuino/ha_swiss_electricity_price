@@ -246,6 +246,18 @@
     "dynamic_address_shared": {
       "title": "{operator} : les prix de {product} ne peuvent pas être déterminés",
       "description": "Le fichier tarifaire de {operator} indique pour le tarif dynamique {product} la même adresse de prix que pour un autre tarif. L'adresse ne répond que pour l'un des deux, et le fichier ne dit pas lequel. Les prix ne sont donc plus lus, et le prix total de cette entrée est inconnu plutôt que, peut-être, celui d'un autre tarif. L'avis disparaît de lui-même dès que le gestionnaire corrige le fichier. D'ici là, un autre tarif peut être choisi dans la boîte de dialogue « Configurer » de l'entrée."
+    },
+    "national_levies_missing": {
+      "title": "{operator} : les redevances fédérales manquent probablement dans votre prix",
+      "description": "Les prix du réseau dans le fichier tarifaire de {operator} correspondent à ceux que le gestionnaire a annoncés à l'ElCom, et ceux-ci ne contiennent jamais les redevances fédérales (supplément réseau, services système, réserve d'électricité, coûts solidarisés : {levies} ct./kWh). Cette entrée n'ajoute aucune redevance fédérale ; son prix est donc probablement inférieur d'environ {levies} ct./kWh (plus TVA) à votre facture. Veuillez comparer avec une facture. Si la facture mentionne ces redevances à côté du prix du réseau, ouvrez « Configurer » et réglez les redevances fédérales sur {levies}. Si votre prix correspond à la facture, ignorez cet avis."
+    },
+    "national_levies_twice": {
+      "title": "{operator} : les redevances fédérales sont probablement comptées deux fois",
+      "description": "Les prix du réseau dans le fichier tarifaire de {operator} dépassent d'environ {levies} ct./kWh ceux que le gestionnaire a annoncés à l'ElCom ; ils contiennent donc déjà les redevances fédérales (supplément réseau, services système, réserve d'électricité, coûts solidarisés). Cette entrée ajoute encore {amount} ct./kWh ; son prix est donc probablement trop élevé de ce montant (plus TVA). Veuillez comparer avec une facture. Si le prix est trop élevé, ouvrez « Configurer » et réglez les redevances fédérales sur 0. Si votre prix correspond à la facture, ignorez cet avis."
+    },
+    "price_implausible": {
+      "title": "{operator} : un prix du fichier tarifaire est invraisemblablement élevé",
+      "description": "Le fichier tarifaire de {operator} indique ce prix pour un produit de cette entrée : {rates}. Aucun prix de l'énergie ou du réseau n'est aussi élevé en Suisse ; la virgule a très probablement été déplacée dans le fichier du gestionnaire. L'intégration affiche le chiffre tel qu'il figure dans le fichier ; le prix de cette entrée est donc trop élevé tant que ce tarif s'applique. Seul le gestionnaire peut corriger le fichier ; dès qu'il l'est, cet avis disparaît de lui-même."
     }
   },
   "services": {

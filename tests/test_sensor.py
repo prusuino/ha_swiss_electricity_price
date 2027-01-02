@@ -17,6 +17,7 @@ from custom_components.elcom_tariffs.const import (
     CONF_GRID_INCLUDES_LEVIES,
     CONF_GRID_PRODUCT,
     CONF_MUNICIPALITY,
+    CONF_NATIONAL_LEVIES_RP,
     CONF_VAT_EXEMPT_LEVIES_RP,
     DOMAIN,
     VERSION,
@@ -606,3 +607,65 @@ async def test_the_entities_of_products_that_are_gone_are_removed_at_the_next_st
     assert registry.async_get(f"sensor.{PREFIX}_grid_doppel_netz_high")
     assert registry.async_get(f"sensor.{PREFIX}_metering_messung_standard")
     assert value_of(hass, PRICE) == 0.25944
+
+
+async def test_a_notice_where_the_national_levies_contradict_what_elcom_has(
+    hass: HomeAssistant, wednesday_morning, operator_host
+) -> None:
+    from homeassistant.helpers import issue_registry as ir
+
+    issues = ir.async_get(hass)
+    issue_id = f"national_levies_{ENTRY_ID}"
+    operator_host.files[TARIFF_URL] = sample_file(ENERGY, GRID, FEES)
+    chosen = {CONF_ENERGY_PRODUCT: "Basic Energie", CONF_GRID_PRODUCT: "Basic Netz"}
+
+    # The file has the grid price ElCom has: no levies in it, and none added.
+    operator_host.reported = [("Basic Netz", 8.0)]
+    entry = await setup_entry(hass, automatic_entry(chosen, options={CONF_NATIONAL_LEVIES_RP: 0.0}))
+    issue = issues.async_get_issue(DOMAIN, issue_id)
+    assert issue is not None and issue.translation_key == "national_levies_missing"
+    assert issue.translation_placeholders["levies"] == "3.03"
+    # Added in the Configure dialog: the notice goes, at once.
+    hass.config_entries.async_update_entry(entry, options={CONF_NATIONAL_LEVIES_RP: 3.03})
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+
+    # The file is above ElCom by the levies and they are added once more.
+    operator_host.reported = [("Basic Netz", 4.97)]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    issue = issues.async_get_issue(DOMAIN, issue_id)
+    assert issue is not None and issue.translation_key == "national_levies_twice"
+    assert issue.translation_placeholders["amount"] == "3.03"
+    hass.config_entries.async_update_entry(entry, options={CONF_NATIONAL_LEVIES_RP: 0.0})
+    await hass.async_block_till_done()
+    assert issues.async_get_issue(DOMAIN, issue_id) is None
+
+    # ElCom has the product under another name, or does not answer: nothing is said.
+    for reported, error in (([("Netz H4", 8.0)], None), ([("Basic Netz", 8.0)], OSError("down"))):
+        operator_host.reported, operator_host.directory_error = reported, error
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert issues.async_get_issue(DOMAIN, issue_id) is None
+
+
+async def test_a_notice_for_a_rate_no_tariff_has(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    from homeassistant.helpers import issue_registry as ir
+
+    issues = ir.async_get(hass)
+    issue_id = f"price_implausible_{ENTRY_ID}"
+    slipped = {**GRID, "prices": {"energy": [{"from": "00:00", "to": "00:00", "price": 0.97}]}}
+    operator_host.files[TARIFF_URL] = sample_file(ENERGY, slipped, FEES)
+    entry = await setup_entry(
+        hass, automatic_entry({CONF_ENERGY_PRODUCT: "Basic Energie", CONF_GRID_PRODUCT: "Basic Netz"})
+    )
+    issue = issues.async_get_issue(DOMAIN, issue_id)
+    assert issue is not None and issue.translation_key == "price_implausible"
+    assert issue.translation_placeholders["rates"] == "Basic Netz: 97.00 Rp/kWh"
+    # The figure is shown as the file has it.
+    assert value_of(hass, f"sensor.{PREFIX}_grid_basic_netz") == 0.97
+
+    # The operator corrects the file: gone with the next read.
+    operator_host.files[TARIFF_URL] = sample_file(ENERGY, GRID, FEES)
+    await refresh(hass, entry)
+    assert issues.async_get_issue(DOMAIN, issue_id) is None

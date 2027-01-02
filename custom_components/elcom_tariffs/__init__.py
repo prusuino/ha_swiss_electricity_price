@@ -13,6 +13,8 @@ from .coordinator import (
     ElcomManualTariffCoordinator,
     ElcomTariffCoordinator,
     levy_issue_id,
+    implausible_issue_id,
+    national_levies_issue_id,
     percent_issue_id,
     manual_issue_id,
     selection_issue_id,
@@ -92,6 +94,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: ElcomConfigEntry) -> boo
     await coordinator.async_config_entry_first_refresh()
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if isinstance(coordinator, ElcomTariffCoordinator):
+        # One question to ElCom, which must not hold up the start.
+        entry.async_create_background_task(
+            hass, coordinator.async_check_national_levies(), f"{DOMAIN} national levies {entry.entry_id}"
+        )
     return True
 
 
@@ -103,6 +110,8 @@ async def _async_update_listener(hass: HomeAssistant, entry: ElcomConfigEntry) -
     immediately. A full async_reload() would also work, but re-fetches the
     operator's tariff file over the network and briefly drops every entity
     to "unavailable" just to update two locally-computed numbers."""
+    if isinstance(entry.runtime_data, ElcomTariffCoordinator):
+        entry.runtime_data.async_note_national_levies()
     entry.runtime_data.async_update_listeners()
 
 
@@ -116,6 +125,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: ElcomConfigEntry) -> bo
         ir.async_delete_issue(hass, DOMAIN, manual_issue_id(entry))
         ir.async_delete_issue(hass, DOMAIN, selection_issue_id(entry))
         ir.async_delete_issue(hass, DOMAIN, levy_issue_id(entry))
+        ir.async_delete_issue(hass, DOMAIN, implausible_issue_id(entry))
+        ir.async_delete_issue(hass, DOMAIN, national_levies_issue_id(entry))
         ir.async_delete_issue(hass, DOMAIN, percent_issue_id(entry))
         ir.async_delete_issue(hass, DOMAIN, shared_issue_id(entry))
     return unload_ok
@@ -126,5 +137,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     ir.async_delete_issue(hass, DOMAIN, manual_issue_id(entry))
     ir.async_delete_issue(hass, DOMAIN, selection_issue_id(entry))
     ir.async_delete_issue(hass, DOMAIN, levy_issue_id(entry))
+    ir.async_delete_issue(hass, DOMAIN, implausible_issue_id(entry))
+    ir.async_delete_issue(hass, DOMAIN, national_levies_issue_id(entry))
     ir.async_delete_issue(hass, DOMAIN, percent_issue_id(entry))
     ir.async_delete_issue(hass, DOMAIN, shared_issue_id(entry))
