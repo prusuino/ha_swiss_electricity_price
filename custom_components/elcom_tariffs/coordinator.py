@@ -412,6 +412,24 @@ def _price_level(all_prices: list[float], price: float) -> str:
     return "medium"
 
 
+def _power_windows(raw: Any, language: str) -> list[dict[str, Any]]:
+    """The power price windows of a grid product (`prices.power`), those
+    with a number as price; a single record is read as one window."""
+    records = [raw] if isinstance(raw, dict) else raw if isinstance(raw, list) else []
+    return [
+        {
+            "from": w.get("from"),
+            "to": w.get("to"),
+            "weekdays": normalize_weekdays(w.get("weekdays"), language) or ["all"],
+            "months": normalize_months(w.get("months")),
+            "chf_kw": w["price"],
+            "unit": w.get("priceUnit"),
+        }
+        for w in records
+        if isinstance(w, dict) and isinstance(w.get("price"), (int, float)) and not isinstance(w.get("price"), bool)
+    ]
+
+
 async def async_fetch_raw_tariffs(hass: HomeAssistant, json_url: str) -> dict[str, Any]:
     """Fetch the tariff JSON from an already-resolved direct URL."""
     session = async_get_clientsession(hass)
@@ -1548,12 +1566,13 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
         language = weekday_language(raw_windows)
         # The format wants CHF/kWh; a few operators enter Rp/kWh (a
         # municipal utility publishing 15.9 "CHF/kWh" was found in the
-        # 11/2026 survey). No Swiss tariff exceeds 3 CHF/kWh, so values
-        # above that are read as Rp.
+        # 11/2026 survey). No Swiss tariff exceeds 3 CHF/kWh, so a value
+        # above that is read as Rp: each window on its own, as one operator
+        # entered a single window of a product in Rp and the rest in CHF.
         if prices and max(prices) > 3:
             _LOGGER.warning("%s: prices above 3 CHF/kWh in the operator's file, reading them as Rp/kWh", t.get("tariffName"))
-            prices = [p / 100 for p in prices]
-            raw_windows = [{**w, "price": w["price"] / 100} for w in raw_windows]
+            raw_windows = [{**w, "price": round(w["price"] / 100, 6)} if w["price"] > 3 else w for w in raw_windows]
+            prices = [w["price"] for w in raw_windows]
         months = [normalize_months(w.get("months")) for w in raw_windows]
 
         def in_month(abbr: str) -> set[float]:
@@ -1607,6 +1626,8 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             for w in windows
         ]
         base = t.get("prices", {}).get("base", {})
+        power = _power_windows(t.get("prices", {}).get("power"), language)
+        power_prices = sorted({w["chf_kw"] for w in power})
         distinct = sorted(set(prices))
         high_rp = round(max(prices) * 100, 3) if len(distinct) >= 2 else None
         low_rp = round(min(prices) * 100, 3) if len(distinct) >= 2 else None
@@ -1617,6 +1638,12 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             "low_rp_kwh": low_rp,
             "base_price_chf_month": base.get("price", 0),
             "base_price_unit": base.get("priceUnit"),
+            # Charged per kW of the highest power drawn, so not part of any
+            # price per kWh: the highest rate, and the windows where the
+            # operator has more than one.
+            "power_price_chf_kw": power_prices[-1] if power_prices else 0,
+            "power_price_unit": next((w["unit"] for w in power if w["unit"]), None),
+            "power_schedule": [{k: v for k, v in w.items() if k != "unit"} for w in power] if len(power_prices) > 1 else [],
             "customer_type": t.get("customerType"),
             "voltage_level": t.get("customerVoltageLevel"),
             "valid_from": t.get("startDate"),

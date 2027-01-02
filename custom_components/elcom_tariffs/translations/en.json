@@ -170,6 +170,9 @@
       "base_fee": {
         "name": "{product} (Base Fee)"
       },
+      "power_price": {
+        "name": "{product} (Power Price)"
+      },
       "manual_base_fee": {
         "name": "Base Fee"
       },

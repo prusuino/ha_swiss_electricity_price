@@ -115,6 +115,21 @@ def test_prices_entered_in_rappen_are_read_as_such():
     assert parsed["windows"][0]["rp_kwh"] == 15.9
 
 
+def test_one_window_in_rappen_leaves_the_others_alone():
+    """One window of a product entered in Rp, the rest in CHF."""
+    week = ["Mo", "Tu", "We", "Th", "Fr"]
+    windows = [
+        {"weekdays": week, "from": "17:00", "to": "22:00", "price": 0.1644},
+        {"weekdays": week, "from": "22:00", "to": "23:59", "price": 0.1062},
+        {"weekdays": ["Sa", "Su"], "from": "00:00", "to": "23:59", "price": 0.1062},
+        {"weekdays": week, "from": "00:00", "to": "17:00", "price": 10.62},
+    ]
+    parsed = ElcomTariffCoordinator._parse_time_tariff({**ENERGY, "prices": {"energy": windows, "base": {}}})
+    assert [w["rp_kwh"] for w in parsed["windows"]] == [16.44, 10.62, 10.62, 10.62]
+    assert [w["level"] for w in parsed["windows"]] == ["high", "low", "low", "low"]
+    assert (parsed["high_rp_kwh"], parsed["low_rp_kwh"]) == (16.44, 10.62)
+
+
 def test_decode_tariff_file():
     assert decode_tariff_file(b'\xef\xbb\xbf{"a": 1}') == {"a": 1}
     assert decode_tariff_file('{"name": "Zürich"}'.encode("cp1252")) == {"name": "Zürich"}
@@ -258,3 +273,23 @@ def test_levies_entered_in_another_unit_are_read_as_rappen():
     assert levy(0.85) == 0.85  # Rp/kWh
     assert levy(85) == 0.85  # hundredths of a Rappen
     assert levy(None) == 0.0
+
+
+def test_power_price_of_a_grid_product():
+    def product(power):
+        return ElcomTariffCoordinator._parse_time_tariff({**GRID, "prices": {**GRID["prices"], "power": power}})
+
+    one = product([{"from": "00:00", "to": "23:59", "price": 11, "priceUnit": "CHF/kW/M"}])
+    assert (one["power_price_chf_kw"], one["power_price_unit"], one["power_schedule"]) == (11, "CHF/kW/M", [])
+    # The price per kWh is not touched by a power price above 3.
+    assert one["windows"] == ElcomTariffCoordinator._parse_time_tariff(GRID)["windows"]
+    two = product(
+        [
+            {"months": ["Jan"], "from": "00:00", "to": "00:00", "price": 8.88, "priceUnit": "CHF/kW/M"},
+            {"months": ["Jul"], "from": "00:00", "to": "00:00", "price": 6, "priceUnit": "CHF/kW/M"},
+        ]
+    )
+    assert two["power_price_chf_kw"] == 8.88
+    assert [(w["months"], w["chf_kw"]) for w in two["power_schedule"]] == [(["Jan"], 8.88), (["Jul"], 6)]
+    for nothing in (None, [], [{"price": None}], {"price": 0, "priceUnit": "CHF/kW/M"}, "x"):
+        assert product(nothing)["power_price_chf_kw"] == 0

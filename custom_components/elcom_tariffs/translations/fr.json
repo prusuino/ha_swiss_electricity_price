@@ -170,6 +170,9 @@
       "base_fee": {
         "name": "{product} (Redevance de base)"
       },
+      "power_price": {
+        "name": "{product} (Prix de la puissance)"
+      },
       "manual_base_fee": {
         "name": "Redevance de base"
       },

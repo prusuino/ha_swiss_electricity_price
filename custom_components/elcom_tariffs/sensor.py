@@ -67,6 +67,18 @@ _FEE_UNITS = {
     "CHF/DAY": "CHF/day",
 }
 
+# The same for the power price (prices.power.priceUnit).
+_POWER_UNITS = {
+    "CHF/KW/M": "CHF/kW/month",
+    "CHF/KW/MONAT": "CHF/kW/month",
+    "CHF/KW/MONTH": "CHF/kW/month",
+    "CHF/KW/J": "CHF/kW/year",
+    "CHF/KW/A": "CHF/kW/year",
+    "CHF/KW/Y": "CHF/kW/year",
+    "CHF/KW/JAHR": "CHF/kW/year",
+    "CHF/KW/YEAR": "CHF/kW/year",
+}
+
 # Read from the coordinator; nothing is requested per entity.
 PARALLEL_UPDATES = 0
 
@@ -235,6 +247,9 @@ async def async_setup_entry(
                 if (d.get("base_price_chf_month") or 0) > 0 and (category, name, "base_fee") not in known:
                     known.add((category, name, "base_fee"))
                     new.append(ElcomBaseFeeSensor(hass, coordinator, entry, category, name, prefix, slug))
+                if (d.get("power_price_chf_kw") or 0) > 0 and (category, name, "power_price") not in known:
+                    known.add((category, name, "power_price"))
+                    new.append(ElcomPowerPriceSensor(hass, coordinator, entry, category, name, prefix, slug))
         if (
             "extremes" not in known
             and entry.data.get(CONF_ENERGY_PRODUCT)
@@ -252,7 +267,7 @@ async def async_setup_entry(
         # The entity an earlier version made for a product that only has
         # another year in its name: the one from before goes on (see _SlugBook).
         for category, slug in slugs.superseded:
-            for suffix in ("", "_high", "_low", "_base_fee"):
+            for suffix in ("", "_high", "_low", "_base_fee", "_power_price"):
                 _remove(f"{entry.entry_id}_{category}_{slug}{suffix}")
         slugs.superseded.clear()
         first = False
@@ -483,6 +498,49 @@ def _diagnostic_tariff_year(data: dict[str, Any]) -> str | None:
     filename = _diagnostic_filename(data)
     match = _YEAR_RE.search(filename) if filename else None
     return match.group(1) if match else None
+
+
+class ElcomPowerPriceSensor(ElcomBaseFeeSensor):
+    """Power price of a tariff product: what the operator charges per kW of
+    the highest power drawn in the billing period (CHF/kW/month as a rule;
+    the unit follows the operator's file). Created only for products whose
+    power price is above zero, and enabled like the base fee. It depends on
+    the peak, not on the energy, so it is not part of the per-kWh price
+    sensors. Where the operator has several rates, the state is the highest
+    and the attribute `schedule` lists them."""
+
+    def __init__(
+        self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry,
+        category: str, name: str, prefix: str, slug: str,
+    ) -> None:
+        super().__init__(hass, coordinator, entry, category, name, prefix, slug)
+        self._attr_translation_key = "power_price"
+        self._attr_unique_id = f"{entry.entry_id}_{category}_{slug}_power_price"
+        self.entity_id = f"sensor.{prefix}_{category}_{slug}_power_price"
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        raw = self._data().get("power_price_unit")
+        if not raw:
+            return "CHF/kW/month"
+        return _POWER_UNITS.get(raw.strip().upper(), raw.strip())
+
+    @property
+    def native_value(self) -> float | None:
+        return self._data().get("power_price_chf_kw")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        d = self._data()
+        if not d:
+            return {}
+        return {
+            "price_unit": d.get("power_price_unit"),
+            "customer_type": d.get("customer_type"),
+            "valid_from": d.get("valid_from"),
+            "valid_to": d.get("valid_to"),
+            **({"schedule": d["power_schedule"]} if d.get("power_schedule") else {}),
+        }
 
 
 class _ElcomDiagnosticSensorBase(CoordinatorEntity[ElcomTariffCoordinator], SensorEntity):
@@ -1093,8 +1151,9 @@ class ElcomNextPeriodPriceSensor(CoordinatorEntity[ElcomTariffCoordinator], Sens
     the same formula as the current price sensor, evaluated with the
     upcoming set at this very moment, so the two are directly comparable.
     Attributes carry the fixed high/low prices of both periods and the
-    change in percent. Unavailable while the file holds no upcoming set
-    or the configured products are not in it."""
+    change in percent. Without a value ("unknown") while the operator has
+    published no upcoming set or the configured products are not in it:
+    that is the normal state for most of the year, not a fault."""
 
     _attr_has_entity_name = True
     _attr_native_unit_of_measurement = "CHF/kWh"
@@ -1143,7 +1202,12 @@ class ElcomNextPeriodPriceSensor(CoordinatorEntity[ElcomTariffCoordinator], Sens
 
     @property
     def available(self) -> bool:
-        return super().available and self._components() is not None
+        # Unavailable with the current price (a chosen product or the
+        # municipality is gone from the file); nothing to preview yet is
+        # "unknown".
+        return super().available and (
+            self._components() is not None or _calculation_components(self.coordinator, self._entry) is not None
+        )
 
     @property
     def native_value(self) -> float | None:

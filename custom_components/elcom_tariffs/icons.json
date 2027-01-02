@@ -40,6 +40,9 @@
       "base_fee": {
         "default": "mdi:cash"
       },
+      "power_price": {
+        "default": "mdi:gauge"
+      },
       "manual_base_fee": {
         "default": "mdi:meter-electric"
       },

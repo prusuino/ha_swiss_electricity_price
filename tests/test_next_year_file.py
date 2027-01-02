@@ -7,7 +7,7 @@ from datetime import date
 from unittest.mock import patch
 
 import pytest
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
@@ -126,7 +126,7 @@ async def test_a_failing_next_year_costs_nothing(hass: HomeAssistant, new_years_
     two_files.files[NEXT_YEAR_URL] = RuntimeError("503")
     entry = await setup_entry(hass, automatic_entry())
     assert value_of(hass, PRICE) == NIGHT_2026
-    assert state_of(hass, PREVIEW).state == STATE_UNAVAILABLE
+    assert state_of(hass, PREVIEW).state == STATE_UNKNOWN
 
     two_files.files[NEXT_YEAR_URL] = {"tariffs": ["not a record"]}
     await refresh(hass, entry)

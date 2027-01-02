@@ -364,7 +364,7 @@ async def test_no_preview_without_a_comparable_next_period(hass: HomeAssistant, 
         operator_host.files[TARIFF_URL] = sample_file(*upcoming)
     await setup_entry(hass, automatic_entry(data))
     assert state_of(hass, PRICE).state != STATE_UNAVAILABLE
-    assert state_of(hass, PREVIEW).state == STATE_UNAVAILABLE
+    assert state_of(hass, PREVIEW).state == STATE_UNKNOWN
 
 
 async def test_the_preview_of_a_municipality_that_is_new_next_year_has_nothing_to_compare_with(
@@ -396,7 +396,7 @@ async def test_the_new_tariffs_take_over_at_new_year(hass: HomeAssistant, freeze
     assert entry.runtime_data.data["tariff_period_end"] == "2027-12-31"
     assert value_of(hass, PRICE) == 0.20647
     assert state_of(hass, f"sensor.{PREFIX}_diagnostics_year").state == "2027"
-    assert state_of(hass, PREVIEW).state == STATE_UNAVAILABLE
+    assert state_of(hass, PREVIEW).state == STATE_UNKNOWN
 
 
 async def test_a_product_that_leaves_the_file_turns_unavailable_and_a_new_one_appears(

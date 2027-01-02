@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant import config_entries
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
@@ -340,7 +340,7 @@ async def test_next_years_dynamic_product_is_neither_previewed_nor_announced(has
     with DynamicHost().patched():
         entry = await setup_entry(hass, dynamic_grid_entry())
     assert entry.state is config_entries.ConfigEntryState.LOADED
-    assert state_of(hass, PREVIEW).state == STATE_UNAVAILABLE
+    assert state_of(hass, PREVIEW).state == STATE_UNKNOWN
     assert "next_period_notified" not in entry.data  # nothing was announced
 
 

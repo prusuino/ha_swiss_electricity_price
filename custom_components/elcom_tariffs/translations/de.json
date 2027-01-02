@@ -170,6 +170,9 @@
       "base_fee": {
         "name": "{product} (Grundgebühr)"
       },
+      "power_price": {
+        "name": "{product} (Leistungspreis)"
+      },
       "manual_base_fee": {
         "name": "Grundgebühr"
       },

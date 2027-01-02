@@ -38,6 +38,7 @@ async def test_an_automatic_entry_reports_its_selection_and_the_parsed_file(hass
     assert sorted(coordinator["energy_products"]) == ["Basic Energie", "Green Energie"]
     assert coordinator["energy_products"]["Basic Energie"] == {
         "high_rp_kwh": 12.0, "low_rp_kwh": 9.0, "base_price": 5.0, "base_price_unit": "CHF/M",
+        "power_price": 0, "power_price_unit": None,
         "customer_type": "H4", "voltage_level": None, "valid_from": "2026-01-01", "valid_to": "2026-12-31",
         "schedule": [
             {"from": "06:00", "to": "22:00", "weekdays": ["Mo", "Tu", "We", "Th", "Fr"], "rp_kwh": 12.0, "level": "high"},

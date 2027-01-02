@@ -170,6 +170,9 @@
       "base_fee": {
         "name": "{product} (Tassa di base)"
       },
+      "power_price": {
+        "name": "{product} (Prezzo della potenza)"
+      },
       "manual_base_fee": {
         "name": "Tassa di base"
       },

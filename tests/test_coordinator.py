@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 
@@ -193,7 +193,7 @@ async def test_a_file_with_only_next_years_tariffs_shows_those(hass: HomeAssista
     assert state_of(hass, f"sensor.{PREFIX}_diagnostics_year").state == "2027"
     # 13 + 11 + 0.6 + 1.5 = 26.1 Rp, x 1.081 = 28.2141 Rp
     assert value_of(hass, PRICE) == 0.28214
-    assert state_of(hass, PREVIEW).state == STATE_UNAVAILABLE  # what is shown already is no preview
+    assert state_of(hass, PREVIEW).state == STATE_UNKNOWN  # what is shown already is no preview
 
 
 async def test_a_file_that_was_not_replaced_shows_the_most_recent_tariffs(hass: HomeAssistant, freezer, operator_host, caplog) -> None:
