@@ -136,6 +136,8 @@ class OperatorHost:
     def __init__(self, raw: dict | None = None) -> None:
         self.files: dict[str, dict | Exception] = {TARIFF_URL: raw if raw is not None else sample_file()}
         self.registered: dict[int | None, str | None] = {}
+        # What the operator reported to ElCom: (grid product, Rp/kWh without the national levies).
+        self.reported: list[tuple[str, float]] = []
         self.operators = OPERATORS
         self.directory_error: Exception | None = None
         self.lookups: list[int | None] = []
@@ -156,6 +158,11 @@ class OperatorHost:
             raise self.directory_error
         return self.registered.get(year)
 
+    async def _grid_prices(self, hass: HomeAssistant, operator_id: str, year: int | None = None) -> list[tuple[str, float]]:
+        if self.directory_error:
+            raise self.directory_error
+        return list(self.reported)
+
     async def _resolve(self, hass: HomeAssistant, url: str) -> str:
         if url not in self.files:
             raise ValueError(f"No machine-readable tariff file could be found at {url}")
@@ -174,6 +181,7 @@ class OperatorHost:
             patch(FLOW + "async_fetch_operator_directory", self._directory),
             patch(FLOW + "async_verify_direct_links", self._verify),
             patch(FLOW + "async_fetch_operator_url", self._operator_url),
+            patch(FLOW + "async_fetch_grid_working_prices", self._grid_prices),
             patch(FLOW + "async_resolve_tariff_url", self._resolve),
             patch(FLOW + "async_fetch_raw_tariffs", self._fetch),
             patch(COORDINATOR + "async_fetch_operator_url", self._operator_url),

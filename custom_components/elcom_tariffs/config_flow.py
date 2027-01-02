@@ -81,10 +81,12 @@ from .const import (
 )
 from .coordinator import WEEKDAY_ABBR, ElcomTariffCoordinator, async_fetch_raw_tariffs, is_priced
 from .directory import (
+    async_fetch_grid_working_prices,
     async_fetch_operator_directory,
     async_fetch_operator_url,
     async_resolve_tariff_url,
     async_verify_direct_links,
+    grid_contains_levies,
 )
 from .dynamic_prices import (
     COMPONENTS,
@@ -326,6 +328,10 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         self._raw: dict[str, Any] | None = None
         self._verified: set[str] = set()
         self._location: dict[str, Any] | None = None
+        # Whether the operator's grid prices contain the national levies, as
+        # far as its report to ElCom tells; asked once per operator.
+        self._levies_in_grid: bool | None = None
+        self._levies_asked_for: str | None = None
         # What the operator hands out per metering point, of the chosen products.
         self._access_components: list[str] = []
 
@@ -561,6 +567,30 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
                 return name
         return None
 
+    async def _async_levies_in_grid(self) -> bool | None:
+        """Whether the grid prices of the chosen operator's file contain
+        the national levies (see grid_contains_levies); None when that
+        cannot be told or ElCom does not answer. It only sets what the
+        form proposes."""
+        assert self._selected is not None and self._raw is not None
+        if self._levies_asked_for == self._selected["id"]:
+            return self._levies_in_grid
+        self._levies_asked_for = self._selected["id"]
+        self._levies_in_grid = None
+        try:
+            reported = await async_fetch_grid_working_prices(self.hass, self._selected["id"])
+            products = {
+                str(record.get("tariffName")): [
+                    window["rp_kwh"] for window in ElcomTariffCoordinator._parse_time_tariff(record)["windows"]
+                ]
+                for record in _current_tariffs(self._raw)
+                if record.get("tariffType") == "grid" and is_priced(record)
+            }
+            self._levies_in_grid = grid_contains_levies(reported, products, national_levies_of(dt_util.now().year))
+        except Exception as err:  # noqa: BLE001 - a proposal only; the form works without it
+            _LOGGER.debug("No comparison with the prices reported to ElCom: %s", type(err).__name__)
+        return self._levies_in_grid
+
     async def async_step_location(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         assert self._selected is not None and self._raw is not None
         municipalities = _list_municipalities(self._raw)
@@ -571,6 +601,17 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
             "operator": self._selected["name"],
             "levies": f"{national_levies_of(dt_util.now().year):.2f}",
         }
+        levies_in_grid = await self._async_levies_in_grid()
+        placeholders["levies_hint"] = (
+            ""
+            if levies_in_grid is None
+            else t(
+                "levies_hint_included" if levies_in_grid else "levies_hint_not_included",
+                self.hass,
+                operator=placeholders["operator"],
+                levies=placeholders["levies"],
+            )
+        )
 
         if user_input is not None:
             # A dynamic product the file gives the address of another one:
@@ -643,7 +684,9 @@ class ElcomTariffConfigFlow(ConfigFlow, domain=DOMAIN):
         fields[
             vol.Required(CONF_GRID_PRODUCT, default=chosen.get(CONF_GRID_PRODUCT, grid_products[0]))
         ] = vol.In(grid_products)
-        fields[vol.Required(CONF_GRID_INCLUDES_LEVIES, default=chosen.get(CONF_GRID_INCLUDES_LEVIES, True))] = bool
+        fields[
+            vol.Required(CONF_GRID_INCLUDES_LEVIES, default=chosen.get(CONF_GRID_INCLUDES_LEVIES, levies_in_grid is not False))
+        ] = bool
         return self.async_show_form(
             step_id="location",
             data_schema=vol.Schema(fields),

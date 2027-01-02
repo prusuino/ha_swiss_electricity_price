@@ -43,6 +43,9 @@
       "power_price": {
         "default": "mdi:gauge"
       },
+      "storage_refund": {
+        "default": "mdi:battery-arrow-up"
+      },
       "manual_base_fee": {
         "default": "mdi:meter-electric"
       },

@@ -203,6 +203,87 @@ async def async_fetch_operator_url(
     return bindings[0]["url"]["value"] if bindings else None
 
 
+_GRID_PRICES_QUERY = """
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+PREFIX cube: <https://cube.link/>
+PREFIX : <https://energy.ld.admin.ch/elcom/electricityprice/dimension/>
+
+SELECT DISTINCT ?name ?price
+WHERE {{
+ <https://energy.ld.admin.ch/elcom/electricityprice> cube:observationSet/cube:observation ?obs .
+  ?obs
+    :period "{year}"^^xsd:gYear;
+    :operator <{operator_id}>;
+    :gridusagename ?name;
+    :gridworkingprice ?price .
+}}
+LIMIT 400
+"""
+
+
+async def async_fetch_grid_working_prices(
+    hass: HomeAssistant, operator_id: str, year: int | None = None
+) -> list[tuple[str, float]]:
+    """What an operator reported to ElCom for the year (the current one by
+    default): the grid products it named for the consumption profiles and
+    their price per kWh, in Rp/kWh and without the national levies. Used
+    to tell whether the grid price of its tariff file contains those
+    levies (see grid_contains_levies). [] when it reported none."""
+    year = year or dt_util.now().year
+    session = async_get_clientsession(hass)
+    query = _GRID_PRICES_QUERY.format(year=year, operator_id=operator_id)
+    headers = {
+        "Content-Type": "application/sparql-query",
+        "Accept": "application/sparql-results+json",
+    }
+    async with session.post(LINDAS_SPARQL_URL, data=query, headers=headers, timeout=ClientTimeout(total=15)) as resp:
+        resp.raise_for_status()
+        data = await resp.json(content_type=None)
+    prices: list[tuple[str, float]] = []
+    for row in data.get("results", {}).get("bindings", []):
+        try:
+            prices.append((row["name"]["value"].strip(), float(row["price"]["value"])))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return prices
+
+
+def grid_contains_levies(
+    reported: list[tuple[str, float]], products: dict[str, list[float]], levies: float
+) -> bool | None:
+    """Whether the grid prices of an operator's tariff file contain the
+    national levies, from what it reported to ElCom.
+
+    `reported` are the (product name, Rp/kWh) pairs of
+    async_fetch_grid_working_prices, which never contain the levies;
+    `products` the rates in Rp/kWh of the file's grid products by name.
+    ElCom's figure is an average over a consumption profile, so it lies
+    between a product's lowest and highest rate: as they stand when the
+    file leaves the levies out, moved down by the levies when it contains
+    them. True or False when every product that can be told says the
+    same; None when none can be told (other names, rates further apart
+    than the levies) or they disagree."""
+    by_name = {name.strip().lower(): rates for name, rates in products.items() if rates}
+    with_levies = without = 0
+    tolerance = 0.06
+    for name, price in reported:
+        rates = by_name.get(name.lower())
+        if not rates:
+            continue
+        low, high = min(rates) - tolerance, max(rates) + tolerance
+        fits_without = low <= price <= high
+        fits_with = low - levies <= price <= high - levies
+        if fits_with and not fits_without:
+            with_levies += 1
+        elif fits_without and not fits_with:
+            without += 1
+    if with_levies and not without:
+        return True
+    if without and not with_levies:
+        return False
+    return None
+
+
 _LINK_RE = re.compile(r"""href=["']([^"']+\.json(?:\?[^"']*)?)["']""", re.IGNORECASE)
 # Links every modern site carries that are JSON but not tariffs: a web-app
 # manifest next to the favicons was picked up for five operators in the

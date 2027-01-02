@@ -326,3 +326,13 @@ def test_windows_that_never_apply_are_no_tariff_level():
     ]
     parsed = ElcomTariffCoordinator._parse_time_tariff({**ENERGY, "prices": {"energy": partly, "base": {}}})
     assert [w["rp_kwh"] for w in parsed["windows"]] == [14.0, 12.0]
+
+
+def test_storage_refund_of_a_grid_product():
+    def refund(raw):
+        return ElcomTariffCoordinator._parse_time_tariff({**GRID, "prices": {**GRID["prices"], "refundStorage": raw}})["storage_refund_chf_kwh"]
+
+    assert refund({"price": 0.062, "priceUnit": "CHF/kWh"}) == 0.062
+    assert refund({"price": 6.2, "priceUnit": "CHF/kWh"}) == 0.062  # entered in Rp
+    for nothing in (None, {"price": 0}, {"price": None}, {"price": -0.1}, [], 0.05):
+        assert refund(nothing) == 0

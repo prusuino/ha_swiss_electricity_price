@@ -32,6 +32,7 @@ from .common import (
     REDEVANCE,
     TARIFF_URL,
     TARIFFS_2026,
+    TARIFFS_2027,
     TAXE,
     automatic_entry,
     device_of,
@@ -563,3 +564,45 @@ async def test_an_entry_without_products_shows_the_file_but_no_combined_price(ha
     assert value_of(hass, f"sensor.{PREFIX}_grid_basic_netz_base_fee") == 9.0
     device = device_of(hass, entry)
     assert device.name == "Musterwerk AG Electricity Prices (manual)"
+
+
+async def test_the_entities_of_products_that_are_gone_are_removed_at_the_next_start(
+    hass: HomeAssistant, wednesday_morning, operator_host
+) -> None:
+    registry = er.async_get(hass)
+    green = [f"sensor.{PREFIX}_energy_green_energie", f"sensor.{PREFIX}_grid_basic_netz", f"sensor.{PREFIX}_grid_basic_netz_base_fee"]
+    entry = await setup_entry(hass, automatic_entry())
+    assert all(registry.async_get(entity_id) for entity_id in green)
+
+    async def restart() -> None:
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+
+    kept = [tariff for tariff in TARIFFS_2026 if tariff.get("tariffName") not in ("Green Energie", "Basic Netz")]
+    # Gone from the file while Home Assistant runs: unavailable, still there.
+    operator_host.files[TARIFF_URL] = sample_file(*kept)
+    await refresh(hass, entry)
+    assert all(registry.async_get(entity_id) for entity_id in green)
+
+    # A file without the entry's own grid product is not trusted.
+    operator_host.files[TARIFF_URL] = sample_file(
+        *(tariff for tariff in TARIFFS_2026 if tariff.get("tariffName") not in ("Green Energie", "Doppel Netz"))
+    )
+    await restart()
+    assert all(registry.async_get(entity_id) for entity_id in green)
+
+    # Next year's set has them: they are a product again in January.
+    gone = [tariff for tariff in TARIFFS_2026 if tariff.get("tariffName") in ("Green Energie", "Basic Netz")]
+    operator_host.files[TARIFF_URL] = sample_file(*kept, *TARIFFS_2027, *(next_year(tariff) for tariff in gone))
+    await restart()
+    assert all(registry.async_get(entity_id) for entity_id in green)
+
+    operator_host.files[TARIFF_URL] = sample_file(*kept)
+    await restart()
+    assert not any(registry.async_get(entity_id) for entity_id in green)
+    # What the file has stays, with the entities of the entry itself.
+    assert value_of(hass, f"sensor.{PREFIX}_energy_basic_energie") == 0.12
+    assert registry.async_get(f"sensor.{PREFIX}_energy_basic_energie_base_fee")
+    assert registry.async_get(f"sensor.{PREFIX}_grid_doppel_netz_high")
+    assert registry.async_get(f"sensor.{PREFIX}_metering_messung_standard")
+    assert value_of(hass, PRICE) == 0.25944

@@ -4,6 +4,8 @@ manual rates form, an operator file without municipalities, the cantonal
 levies step, and a reconfigure of an entry that is running."""
 from __future__ import annotations
 
+from unittest.mock import patch
+
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -346,3 +348,42 @@ async def test_a_product_listed_twice_is_offered_once(hass: HomeAssistant, opera
     assert offered[CONF_ENERGY_PRODUCT].container == ["Basic Energie"]
     assert offered[CONF_GRID_PRODUCT].container == ["Basic Netz"]
     assert [o["value"] for o in offered[CONF_MUNICIPALITY].config["options"]] == ["Beispielingen", "Musterwil", "__not_listed__"]
+
+
+def _default(result, field: str):
+    return next(key.default() for key in result["data_schema"].schema if str(key) == field)
+
+
+async def test_the_levies_box_follows_what_the_operator_reported_to_elcom(hass: HomeAssistant, wednesday_morning, operator_host) -> None:
+    # Nothing reported, or under other names: ticked as the format prescribes, no remark.
+    operator_host.reported = [("Tarif H4", 8.0)]
+    result = await _pick(hass, await _start(hass))
+    assert _default(result, CONF_GRID_INCLUDES_LEVIES) is True
+    assert result["description_placeholders"]["levies_hint"] == ""
+
+    # The file's 8.00 Rp/kWh is what was reported without the levies: they are not in it.
+    operator_host.reported = [("basic netz", 8.0), ("Doppel Netz", 8.4)]
+    result = await _pick(hass, await _start(hass))
+    assert _default(result, CONF_GRID_INCLUDES_LEVIES) is False
+    assert "does not contain the levies" in result["description_placeholders"]["levies_hint"]
+    assert "3.03 Rp/kWh" in result["description_placeholders"]["levies_hint"]
+    # The box can still be ticked.
+    result = await _step(hass, result, LOCATION)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_GRID_INCLUDES_LEVIES] is True
+    assert result["options"][CONF_NATIONAL_LEVIES_RP] == 0.0
+
+    # Reported 3.03 Rp/kWh below the file: the levies are in the file's price.
+    operator_host.reported = [("Basic Netz", 4.97)]
+    result = await _pick(hass, await _start(hass))
+    assert _default(result, CONF_GRID_INCLUDES_LEVIES) is True
+    assert "contains the levies" in result["description_placeholders"]["levies_hint"]
+
+    # ElCom does not answer: the form is shown as before.
+    operator_host.directory_error = None
+    operator_host.reported = [("Basic Netz", 8.0)]
+    with patch("custom_components.elcom_tariffs.config_flow.async_fetch_grid_working_prices", side_effect=TimeoutError):
+        result = await _pick(hass, await _start(hass))
+    assert result["step_id"] == "location"
+    assert _default(result, CONF_GRID_INCLUDES_LEVIES) is True
+    assert result["description_placeholders"]["levies_hint"] == ""

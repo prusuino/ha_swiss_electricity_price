@@ -25,6 +25,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "fr": "aucune",
         "it": "nessuno",
     },
+    "levies_hint_included": {
+        "de": " Ein Vergleich mit den Preisen, die {operator} der ElCom gemeldet hat, zeigt: Der Netzpreis enthält die Abgaben. Das Häkchen ist entsprechend gesetzt.",
+        "en": " A comparison with the prices {operator} reported to ElCom shows that the grid price contains the levies. The box is ticked accordingly.",
+        "fr": " Une comparaison avec les prix que {operator} a annoncés à l'ElCom montre que le prix du réseau contient les redevances. La case est cochée en conséquence.",
+        "it": " Un confronto con i prezzi che {operator} ha comunicato all'ElCom mostra che il prezzo di rete contiene i tributi. La casella è selezionata di conseguenza.",
+    },
+    "levies_hint_not_included": {
+        "de": " Ein Vergleich mit den Preisen, die {operator} der ElCom gemeldet hat, zeigt: Der Netzpreis enthält die Abgaben nicht. Das Häkchen ist deshalb nicht gesetzt, und {levies} Rp/kWh werden dazugerechnet.",
+        "en": " A comparison with the prices {operator} reported to ElCom shows that the grid price does not contain the levies. The box is therefore not ticked, and {levies} Rp/kWh are added.",
+        "fr": " Une comparaison avec les prix que {operator} a annoncés à l'ElCom montre que le prix du réseau ne contient pas les redevances. La case n'est donc pas cochée, et {levies} ct/kWh sont ajoutés.",
+        "it": " Un confronto con i prezzi che {operator} ha comunicato all'ElCom mostra che il prezzo di rete non contiene i tributi. La casella non è quindi selezionata e vengono aggiunti {levies} ct/kWh.",
+    },
     "municipality_not_listed": {
         "de": "Meine Gemeinde ist nicht aufgeführt (keine Gemeindeabgabe)",
         "en": "My municipality is not listed (no municipal levy)",

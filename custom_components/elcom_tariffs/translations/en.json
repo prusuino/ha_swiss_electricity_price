@@ -12,7 +12,7 @@
       },
       "location": {
         "title": "{operator}",
-        "description": "Choose your municipality, and your energy and grid tariff product, exactly as published by {operator}. Pick both separately (rather than one combined \"tariff\") since operators do not always name or categorize their energy and grid products the same way. Leave \"Grid tariff already includes the federal levies\" ticked if the operator's grid price already contains the federal grid surcharge (Art. 35 EnG), system services, electricity reserve and solidarity surcharge — this is what the official tariff format prescribes and what e.g. BKW publishes. Some operators publish the grid price without them and list the levies separately on the bill: untick it then, and {levies} Rp/kWh are added. Compare the resulting price with one bill; the amount stays adjustable afterwards. If your municipality is not in the list, choose the last entry: operators often name only the municipalities that charge a levy, and no municipal levy is added then.",
+        "description": "Choose your municipality, and your energy and grid tariff product, exactly as published by {operator}. Pick both separately (rather than one combined \"tariff\") since operators do not always name or categorize their energy and grid products the same way. Leave \"Grid tariff already includes the federal levies\" ticked if the operator's grid price already contains the federal grid surcharge (Art. 35 EnG), system services, electricity reserve and solidarity surcharge — this is what the official tariff format prescribes and what e.g. BKW publishes. Some operators publish the grid price without them and list the levies separately on the bill: untick it then, and {levies} Rp/kWh are added. Compare the resulting price with one bill; the amount stays adjustable afterwards. If your municipality is not in the list, choose the last entry: operators often name only the municipalities that charge a levy, and no municipal levy is added then.{levies_hint}",
         "data": {
           "municipality": "Municipality",
           "energy_product": "Energy tariff product",
@@ -172,6 +172,9 @@
       },
       "power_price": {
         "name": "{product} (Power Price)"
+      },
+      "storage_refund": {
+        "name": "{product} (Storage Refund)"
       },
       "manual_base_fee": {
         "name": "Base Fee"

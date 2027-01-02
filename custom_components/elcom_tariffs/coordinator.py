@@ -464,6 +464,15 @@ def _windows_in_use(raw_windows: list[dict[str, Any]], language: str) -> list[di
     return [w for index, w in enumerate(raw_windows) if index in used] or raw_windows
 
 
+def _storage_refund(raw: Any) -> float:
+    """The `prices.refundStorage` figure of a grid product in CHF/kWh, 0
+    without one. Entered in Rp/kWh by some (above 3, as with the prices)."""
+    price = raw.get("price") if isinstance(raw, dict) else None
+    if not isinstance(price, (int, float)) or isinstance(price, bool) or price <= 0:
+        return 0
+    return round(price / 100, 6) if price > 3 else price
+
+
 def _power_windows(raw: Any, language: str) -> list[dict[str, Any]]:
     """The power price windows of a grid product (`prices.power`), those
     with a number as price; a single record is read as one window."""
@@ -1700,6 +1709,9 @@ class ElcomTariffCoordinator(_ElcomBaseCoordinator):
             "power_price_chf_kw": power_prices[-1] if power_prices else 0,
             "power_price_unit": next((w["unit"] for w in power if w["unit"]), None),
             "power_schedule": [{k: v for k, v in w.items() if k != "unit"} for w in power] if len(power_prices) > 1 else [],
+            # What the operator pays back of the grid price for energy a
+            # storage returns to the grid (CHF/kWh); 0 where it names none.
+            "storage_refund_chf_kwh": _storage_refund(t.get("prices", {}).get("refundStorage")),
             "customer_type": t.get("customerType"),
             "voltage_level": t.get("customerVoltageLevel"),
             "valid_from": t.get("startDate"),

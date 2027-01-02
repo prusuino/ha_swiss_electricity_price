@@ -49,6 +49,7 @@ def _product_summary(products: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "base_price_unit": d.get("base_price_unit"),
             "power_price": d.get("power_price_chf_kw"),
             "power_price_unit": d.get("power_price_unit"),
+            "storage_refund": d.get("storage_refund_chf_kwh"),
             "customer_type": d.get("customer_type"),
             "voltage_level": d.get("voltage_level"),
             "valid_from": d.get("valid_from"),

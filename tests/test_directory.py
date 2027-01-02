@@ -244,3 +244,20 @@ async def test_a_page_without_a_file_is_an_error(hass: HomeAssistant, html: str)
 async def test_a_page_that_cannot_be_fetched_is_an_error(hass: HomeAssistant) -> None:
     with fake_session(FakeSession()), pytest.raises(HttpError, match="HTTP 404"):
         await async_resolve_tariff_url(hass, f"{HOST}/tarife")
+
+
+def test_grid_contains_levies():
+    from custom_components.elcom_tariffs.directory import grid_contains_levies
+
+    flat, two = {"Netz": [13.85]}, {"Netz": [9.75, 13.75]}
+    assert grid_contains_levies([("Netz", 11.0)], flat, 2.85) is True
+    assert grid_contains_levies([("netz", 13.85)], flat, 2.85) is False
+    assert grid_contains_levies([("Netz", 9.05)], two, 2.85) is True  # below the lowest rate
+    assert grid_contains_levies([("Netz", 12.9)], two, 2.85) is False  # above the highest rate less the levies
+    # Fits both ways, fits neither, another name, nothing reported: not told.
+    assert grid_contains_levies([("Netz", 10.5)], two, 2.85) is None
+    assert grid_contains_levies([("Netz", 20.0)], flat, 2.85) is None
+    assert grid_contains_levies([("Haushalt", 11.0)], flat, 2.85) is None
+    assert grid_contains_levies([], flat, 2.85) is None
+    # Products that disagree: not told.
+    assert grid_contains_levies([("A", 11.0), ("B", 13.85)], {"A": [13.85], "B": [13.85]}, 2.85) is None

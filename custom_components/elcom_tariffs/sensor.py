@@ -83,6 +83,9 @@ _POWER_UNITS = {
 PARALLEL_UPDATES = 0
 
 
+# What follows the product's id in the ids of its further entities.
+_PRODUCT_SUFFIXES = ("_high", "_low", "_base_fee", "_power_price", "_storage_refund")
+
 # The kinds of entity named after a product the operator may rename with the year.
 _YEARLY_CATEGORIES = ("energy", "grid", "metering")
 
@@ -195,10 +198,11 @@ async def async_setup_entry(
     # file: whatever the latest fetch contains and hasn't been created yet
     # is added (a product that first appears in next year's file shows up
     # without a reload). Entities whose key later disappears from the file
-    # are kept and report unavailable (see the `available` properties)
-    # rather than being removed from the registry — one published file
-    # missing a product is no proof it is gone for good, and removing the
-    # entity would throw away the user's renames, areas and customizations.
+    # are kept while Home Assistant runs and report unavailable (see the
+    # `available` properties). The entities of energy and grid products
+    # that are gone are removed at the next start, when the file is one
+    # that can be trusted (see _remove_products_gone); metering-fee and
+    # levy entities stay.
     known: set[tuple[str, ...] | str] = set()
     registry = er.async_get(hass)
     registered: dict[str, dict[str, datetime]] = {}
@@ -250,6 +254,9 @@ async def async_setup_entry(
                 if (d.get("power_price_chf_kw") or 0) > 0 and (category, name, "power_price") not in known:
                     known.add((category, name, "power_price"))
                     new.append(ElcomPowerPriceSensor(hass, coordinator, entry, category, name, prefix, slug))
+                if (d.get("storage_refund_chf_kwh") or 0) > 0 and (category, name, "storage_refund") not in known:
+                    known.add((category, name, "storage_refund"))
+                    new.append(ElcomStorageRefundSensor(hass, coordinator, entry, category, name, prefix, slug))
         if (
             "extremes" not in known
             and entry.data.get(CONF_ENERGY_PRODUCT)
@@ -267,9 +274,11 @@ async def async_setup_entry(
         # The entity an earlier version made for a product that only has
         # another year in its name: the one from before goes on (see _SlugBook).
         for category, slug in slugs.superseded:
-            for suffix in ("", "_high", "_low", "_base_fee", "_power_price"):
+            for suffix in ("", *_PRODUCT_SUFFIXES):
                 _remove(f"{entry.entry_id}_{category}_{slug}{suffix}")
         slugs.superseded.clear()
+        if first:
+            _remove_products_gone(data)
         first = False
         for name in data.get("metering", {}):
             if ("metering", name) not in known:
@@ -289,6 +298,34 @@ async def async_setup_entry(
                 new.append(ElcomCantonalLevySensor(hass, coordinator, entry, name, prefix, slugs.get("cantonal", name)))
         if new:
             async_add_entities(new)
+
+    def _remove_products_gone(data: dict[str, Any]) -> None:
+        """At the start: the entities of energy and grid products the
+        operator's file no longer has. Operators replace products from one
+        year to the next, and the old ones would stay unavailable for
+        good. Only with a file that has this year's tariffs and both
+        products of the entry — another file, or a broken one, at the
+        registered address must not cost the entities and their history —
+        and never a product of next year's set."""
+        chosen = {"energy": entry.data.get(CONF_ENERGY_PRODUCT), "grid": entry.data.get(CONF_GRID_PRODUCT)}
+        if data.get("tariff_selection") != "current" or any(
+            not name or name not in data.get(category, {}) for category, name in chosen.items()
+        ):
+            return
+        upcoming = data.get("next_period") or {}
+        for category in ("energy", "grid"):
+            kept = {slugs.get(category, name) for name in data.get(category, {})}
+            kept_without_year = {_without_year(slug) for slug in kept} | {
+                _without_year(slugify(name)) for name in upcoming.get(category, {})
+            }
+            for slug in list(registered.get(category, {})):
+                # The id of a product, or of one of its further entities.
+                product = next(
+                    (slug[: -len(suffix)] for suffix in _PRODUCT_SUFFIXES if slug.endswith(suffix)), slug
+                )
+                if {slug, product} & kept or {_without_year(slug), _without_year(product)} & kept_without_year:
+                    continue
+                _remove(f"{entry.entry_id}_{category}_{slug}")
 
     _async_add_dynamic_entities()
     entry.async_on_unload(coordinator.async_add_listener(_async_add_dynamic_entities))
@@ -540,6 +577,47 @@ class ElcomPowerPriceSensor(ElcomBaseFeeSensor):
             "valid_from": d.get("valid_from"),
             "valid_to": d.get("valid_to"),
             **({"schedule": d["power_schedule"]} if d.get("power_schedule") else {}),
+        }
+
+
+class ElcomStorageRefundSensor(ElcomBaseFeeSensor):
+    """Storage refund of a grid product: what the operator pays back of
+    the grid price for each kWh a storage (a battery) returns to the grid,
+    in CHF/kWh, before VAT and as the operator's file gives it. Created
+    only for products with a refund above zero, and enabled like the base
+    fee. It is paid on what is returned, so it is not part of the price
+    sensors."""
+
+    _attr_native_unit_of_measurement = "CHF/kWh"
+    _attr_suggested_display_precision = 4
+
+    def __init__(
+        self, hass: HomeAssistant, coordinator: ElcomTariffCoordinator, entry: ConfigEntry,
+        category: str, name: str, prefix: str, slug: str,
+    ) -> None:
+        super().__init__(hass, coordinator, entry, category, name, prefix, slug)
+        self._attr_translation_key = "storage_refund"
+        self._attr_unique_id = f"{entry.entry_id}_{category}_{slug}_storage_refund"
+        self.entity_id = f"sensor.{prefix}_{category}_{slug}_storage_refund"
+
+    @property
+    def native_unit_of_measurement(self) -> str:
+        return "CHF/kWh"
+
+    @property
+    def native_value(self) -> float | None:
+        return self._data().get("storage_refund_chf_kwh")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        d = self._data()
+        if not d:
+            return {}
+        return {
+            "rp_kwh": round(d.get("storage_refund_chf_kwh", 0) * 100, 4),
+            "customer_type": d.get("customer_type"),
+            "valid_from": d.get("valid_from"),
+            "valid_to": d.get("valid_to"),
         }
 
 
